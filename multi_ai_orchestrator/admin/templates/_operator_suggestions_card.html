@@ -1,0 +1,111 @@
+<div id="operator-suggestions-card" class="card" aria-live="polite">
+  <div class="section-head">
+    <div>
+      <h3>에이전트 제안 사항</h3>
+      <p class="subtle">
+        {% if request_tasks.suggestion_order == 'oldest' %}
+        오래된 제안이 위에 오도록 정렬합니다.
+        {% else %}
+        최신 제안이 위에 오도록 정렬합니다.
+        {% endif %}
+      </p>
+      <p class="subtle">
+        실제 미처리 대표 제안 {{ request_tasks.operator_suggestion_summary.actual_pending_count }}건
+        {% if request_tasks.operator_suggestion_summary.collapsed_duplicate_count %}
+        · 중복 원본 {{ request_tasks.operator_suggestion_summary.collapsed_duplicate_count }}건은 대표 항목으로 접었습니다
+        {% endif %}
+        · 화면에 보이는 행 수가 아니라 이 대표 건수를 기준으로 집계합니다.
+      </p>
+    </div>
+    <div class="button-row">
+      <a
+        class="button-link{% if request_tasks.suggestion_order == 'newest' %} is-disabled{% endif %}"
+        href="/requests?suggestion_order=newest"
+        hx-get="/requests/operator-suggestions?suggestion_order=newest"
+        hx-target="#operator-suggestions-card"
+        hx-swap="outerHTML"
+        hx-push-url="false"
+      >최신순</a>
+      <a
+        class="button-link{% if request_tasks.suggestion_order == 'oldest' %} is-disabled{% endif %}"
+        href="/requests?suggestion_order=oldest"
+        hx-get="/requests/operator-suggestions?suggestion_order=oldest"
+        hx-target="#operator-suggestions-card"
+        hx-swap="outerHTML"
+        hx-push-url="false"
+      >오래된순</a>
+    </div>
+  </div>
+  {% if request_tasks.operator_suggestions %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Subtask</th>
+        <th>Parent</th>
+        <th>최근 갱신</th>
+        <th>집계</th>
+        <th>분류</th>
+        <th>제목</th>
+        <th>내용</th>
+        <th>권장 액션</th>
+        <th>관련 경로</th>
+        <th>제안 초안</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.operator_suggestions %}
+      <tr id="operator-suggestion-{{ item.suggestion_id }}" class="request-anchor-target">
+        <td data-label="Subtask"><a href="/subtasks/{{ item.subtask_key }}">{{ item.subtask_key }}</a></td>
+        <td data-label="Parent"><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td data-label="최근 갱신">{{ item.updated_at|localtime }}</td>
+        <td data-label="집계">
+          {% if item.duplicate_count > 1 %}
+          대표 1건 / 중복 {{ item.duplicate_count - 1 }}건
+          {% else %}
+          대표 1건
+          {% endif %}
+        </td>
+        <td data-label="분류">{{ item.category or "-" }}</td>
+        <td data-label="제목">{{ item.title }}</td>
+        <td data-label="내용">{{ item.details }}</td>
+        <td data-label="권장 액션">{{ item.suggested_action or "-" }}</td>
+        <td data-label="관련 경로">{% if item.related_path %}<code>{{ item.related_path }}</code>{% else %}-{% endif %}</td>
+        <td data-label="제안 초안">
+          {% if item.proposal_draft_path %}
+          <div class="stack compact">
+            <span><strong>{{ item.proposal_kind or "text_replacement" }}</strong></span>
+            {% if item.proposal_target_path %}<code>{{ item.proposal_target_path }}</code>{% endif %}
+            {% if item.proposal_description %}<span class="subtle">{{ item.proposal_description }}</span>{% endif %}
+            <a class="button-link" href="/files?path={{ item.proposal_draft_path|urlencode }}" target="_blank" rel="noreferrer">초안 보기</a>
+          </div>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td data-label="Action">
+          <div class="stack compact">
+            <form method="post" action="/actions/suggestions/{{ item.suggestion_id }}/respond" class="stack compact">
+              <textarea
+                name="response"
+                rows="4"
+                placeholder="예: 이 제안을 반영해 특정 파일을 삭제하고, 같은 PR에서 구조를 정리해주십시오."
+              ></textarea>
+              <button type="submit">AI 재작업 요청</button>
+            </form>
+            <form method="post" action="/actions/suggestions/{{ item.suggestion_id }}/handoff/start">
+              <button type="submit">대화로 이어받기</button>
+            </form>
+            <form method="post" action="/actions/suggestions/{{ item.suggestion_id }}/acknowledge">
+              <button type="submit">확인 완료</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 에이전트가 남긴 확인용 제안 사항이 없습니다.</p>
+  {% endif %}
+</div>

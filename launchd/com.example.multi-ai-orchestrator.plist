@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.example.multi-ai-orchestrator</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>__PYTHON_BIN__</string>
+      <string>-m</string>
+      <string>multi_ai_orchestrator.cli</string>
+      <string>run-once</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__APP_ROOT__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>PYTHONPATH</key>
+      <string>__APP_ROOT__</string>
+      <key>REPO_ROOT</key>
+      <string>__TARGET_REPO_ROOT__</string>
+      <key>JIRA_BASE_URL</key>
+      <string>__JIRA_BASE_URL__</string>
+      <key>JIRA_USER_EMAIL</key>
+      <string>__JIRA_USER_EMAIL__</string>
+      <key>JIRA_API_TOKEN</key>
+      <string>__JIRA_API_TOKEN__</string>
+      <key>GITHUB_REPOSITORY</key>
+      <string>__GITHUB_REPOSITORY__</string>
+      <key>GEMINI_API_KEY</key>
+      <string>__GEMINI_API_KEY__</string>
+      <key>SLACK_WEBHOOK_URL</key>
+      <string>__SLACK_WEBHOOK_URL__</string>
+      <key>DEFAULT_BASE_BRANCH</key>
+      <string>main</string>
+    </dict>
+
+    <key>StartInterval</key>
+    <integer>3600</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>__APP_ROOT__/var/launchd.stdout.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>__APP_ROOT__/var/launchd.stderr.log</string>
+  </dict>
+</plist>

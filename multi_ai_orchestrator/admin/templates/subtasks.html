@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Subtasks{% endblock %}
+{% block head_extra %}
+{% if subtask_diagram.code %}
+<script src="https://unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Subtasks</h2>
+  <form method="get" action="/subtasks" class="inline-form">
+    <label for="status">Status</label>
+    <input id="status" type="text" name="status" value="{{ selected_status }}">
+    <button type="submit">필터</button>
+  </form>
+  {% if subtask_diagram.code %}
+  <div class="subtask-map">
+    <div class="section-head">
+      <div>
+        <h3>관계 맵</h3>
+        <p class="subtle">현재 목록에 보이는 서브태스크 기준으로 부모-서브태스크 관계와 의존성을 시각화합니다.</p>
+      </div>
+      <p class="subtle">표시 노드 {{ subtask_diagram.visible_count }}개{% if subtask_diagram.external_count %} · 외부 의존성 {{ subtask_diagram.external_count }}개{% endif %}</p>
+    </div>
+    <div class="diagram-toolbar">
+      <div class="button-row diagram-controls">
+        <button type="button" class="diagram-button" data-diagram-action="zoom-out">축소</button>
+        <button type="button" class="diagram-button" data-diagram-action="zoom-in">확대</button>
+        <button type="button" class="diagram-button" data-diagram-action="reset">초기화</button>
+        <span class="diagram-zoom" data-diagram-zoom>100%</span>
+      </div>
+      <p class="subtle">고정된 뷰포트 안에서 스크롤해 이동하고, 버튼 또는 <code>Ctrl</code>/<code>⌘</code> + 휠로 확대·축소할 수 있습니다.</p>
+    </div>
+    <div class="diagram-legend">
+      <span class="legend-pill legend-plan">Plan</span>
+      <span class="legend-pill legend-review">Review</span>
+      <span class="legend-pill legend-running">Working/Running</span>
+      <span class="legend-pill legend-wait">Wait</span>
+      <span class="legend-pill legend-blocked">Blocked</span>
+      <span class="legend-pill legend-end">End</span>
+    </div>
+    <div class="diagram-viewport" data-diagram-viewport>
+      <div class="diagram-canvas" data-diagram-canvas>
+        <div class="mermaid subtask-mermaid">
+{{ subtask_diagram.code }}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <table>
+    <thead><tr><th>Key</th><th>Parent</th><th>Title</th><th>Status</th><th>Latest Worker</th><th>Deferred</th><th>PR</th></tr></thead>
+    <tbody>
+      {% for item in subtasks %}
+      <tr>
+        <td>
+          {% if jira_issue_url(item.jira_key) %}
+          <a href="{{ jira_issue_url(item.jira_key) }}" target="_blank" rel="noreferrer">{{ item.jira_key }}</a>
+          {% else %}
+          {{ item.jira_key }}
+          {% endif %}
+          <span class="subtle">· <a href="/subtasks/{{ item.jira_key }}">콘솔</a></span>
+        </td>
+        <td>
+          {% if jira_issue_url(item.parent_jira_key) %}
+          <a href="{{ jira_issue_url(item.parent_jira_key) }}" target="_blank" rel="noreferrer">{{ item.parent_jira_key }}</a>
+          {% else %}
+          {{ item.parent_jira_key }}
+          {% endif %}
+        </td>
+        <td>{{ item.title }}</td>
+        <td>{{ item.status }}</td>
+        <td>{{ item.latest_worker_status or "-" }}</td>
+        <td>{{ item.deferred_until | localtime or "-" }}</td>
+        <td>{% if item.pr_url %}<a href="{{ item.pr_url }}" target="_blank" rel="noreferrer">PR</a>{% else %}-{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if subtask_diagram.code %}
+<script>
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "loose",
+    theme: "base",
+    flowchart: { useMaxWidth: false, htmlLabels: true }
+  });
+
+  async function initSubtaskDiagram() {
+    const mermaidNode = document.querySelector(".subtask-mermaid");
+    const viewport = document.querySelector("[data-diagram-viewport]");
+    const canvas = document.querySelector("[data-diagram-canvas]");
+    const zoomLabel = document.querySelector("[data-diagram-zoom]");
+    if (!mermaidNode || !viewport || !canvas) return;
+
+    await mermaid.run({ nodes: [mermaidNode], suppressErrors: true });
+
+    const svg = mermaidNode.querySelector("svg");
+    if (!svg) return;
+
+    const viewBox = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal : null;
+    const baseWidth = Math.max(viewBox && viewBox.width ? viewBox.width : svg.getBoundingClientRect().width, 900);
+    const baseHeight = Math.max(viewBox && viewBox.height ? viewBox.height : svg.getBoundingClientRect().height, 520);
+    let scale = 1;
+    const minScale = 0.6;
+    const maxScale = 2.4;
+    const step = 0.2;
+
+    function applyScale(nextScale) {
+      scale = Math.min(maxScale, Math.max(minScale, nextScale));
+      canvas.style.width = `${baseWidth * scale}px`;
+      canvas.style.height = `${baseHeight * scale}px`;
+      svg.style.width = `${baseWidth}px`;
+      svg.style.height = `${baseHeight}px`;
+      svg.style.transform = `scale(${scale})`;
+      svg.style.transformOrigin = "top left";
+      if (zoomLabel) {
+        zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+      }
+    }
+
+    function nudgeScale(delta) {
+      applyScale(scale + delta);
+    }
+
+    document.querySelectorAll("[data-diagram-action]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const action = button.getAttribute("data-diagram-action");
+        if (action === "zoom-in") {
+          nudgeScale(step);
+        } else if (action === "zoom-out") {
+          nudgeScale(-step);
+        } else {
+          applyScale(1);
+          viewport.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+        }
+      });
+    });
+
+    viewport.addEventListener(
+      "wheel",
+      (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        nudgeScale(event.deltaY < 0 ? step : -step);
+      },
+      { passive: false }
+    );
+
+    applyScale(1);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initSubtaskDiagram);
+  } else {
+    initSubtaskDiagram();
+  }
+</script>
+{% endif %}
+{% endblock %}

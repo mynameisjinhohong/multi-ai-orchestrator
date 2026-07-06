@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Dependency Suggestions{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h2>Parent Dependency Suggestions</h2>
+      <p class="subtle">AI가 제안한 부모 티켓 간 blocked-by 관계를 검토하고 승인하거나 거절합니다.</p>
+    </div>
+  </div>
+  <form method="get" action="/dependencies/suggestions" class="inline-form">
+    <label class="inline-field">
+      상태 필터
+      <select name="status">
+        <option value="" {% if not selected_status %}selected{% endif %}>전체</option>
+        <option value="pending" {% if selected_status == "pending" %}selected{% endif %}>pending</option>
+        <option value="applied" {% if selected_status == "applied" %}selected{% endif %}>applied</option>
+        <option value="rejected" {% if selected_status == "rejected" %}selected{% endif %}>rejected</option>
+        <option value="skipped_validation" {% if selected_status == "skipped_validation" %}selected{% endif %}>skipped_validation</option>
+      </select>
+    </label>
+    <button type="submit">필터 적용</button>
+  </form>
+</div>
+
+<div class="card">
+  {% if suggestions %}
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Blocked</th>
+        <th>Blocking</th>
+        <th>Status</th>
+        <th>Confidence</th>
+        <th>Source</th>
+        <th>사유</th>
+        <th>검증 오류</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in suggestions %}
+      <tr>
+        <td>#{{ item.suggestion_id }}</td>
+        <td><a href="/parents/{{ item.blocked_issue }}">{{ item.blocked_issue }}</a></td>
+        <td><a href="/parents/{{ item.blocking_issue }}">{{ item.blocking_issue }}</a></td>
+        <td>{{ item.status }}</td>
+        <td>{{ "%.2f"|format(item.confidence) }}</td>
+        <td>{{ item.source_model }}</td>
+        <td>{{ item.reason }}</td>
+        <td>{{ item.validation_error or "-" }}</td>
+        <td>
+          {% if item.status == "pending" %}
+          <div class="button-row">
+            <form method="post" action="/actions/dependencies/{{ item.suggestion_id }}/approve">
+              <button type="submit">승인</button>
+            </form>
+            <form method="post" action="/actions/dependencies/{{ item.suggestion_id }}/reject">
+              <button type="submit">거절</button>
+            </form>
+          </div>
+          {% else %}
+          <span class="subtle">-</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">표시할 dependency suggestion이 없습니다.</p>
+  {% endif %}
+</div>
+{% endblock %}

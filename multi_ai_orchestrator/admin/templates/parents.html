@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Parents{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Parents</h2>
+  <table>
+    <thead><tr><th>Key</th><th>Summary</th><th>Phase</th><th>Subtasks</th><th>Ready</th><th>Deferred</th><th>Updated</th></tr></thead>
+    <tbody>
+      {% for item in parents %}
+      <tr>
+        <td>
+          {% if jira_issue_url(item.jira_key) %}
+          <a href="{{ jira_issue_url(item.jira_key) }}" target="_blank" rel="noreferrer">{{ item.jira_key }}</a>
+          {% else %}
+          {{ item.jira_key }}
+          {% endif %}
+          <span class="subtle">· <a href="/parents/{{ item.jira_key }}">콘솔</a></span>
+        </td>
+        <td>{{ item.summary }}</td>
+        <td>{{ item.phase }}</td>
+        <td>{{ item.subtask_count }}</td>
+        <td>{{ item.ready_subtask_count }}</td>
+        <td>{{ item.deferred_until | localtime or "-" }}</td>
+        <td>{{ item.updated_at | localtime }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

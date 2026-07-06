@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Run #{{ detail.run.run_id }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h2>Run #{{ detail.run.run_id }}</h2>
+      <p class="subtle">{{ detail.run.command }}</p>
+    </div>
+    <span class="status-pill {% if detail.run.status == 'completed' %}status-ok{% elif detail.run.status == 'running' %}status-muted{% else %}status-warn{% endif %}">{{ detail.run.status }}</span>
+  </div>
+  <p><strong>PID:</strong> {{ detail.run.pid or "-" }}</p>
+  <p><strong>Started:</strong> {{ detail.run.started_at | localtime }}</p>
+  <p><strong>Finished:</strong> {{ detail.run.finished_at | localtime or "-" }}</p>
+  <p><strong>Created by:</strong> {{ detail.run.created_by or "-" }}</p>
+  <p><strong>Event log:</strong> {% if detail.run.event_log_path %}<a href="/files?path={{ detail.run.event_log_path | urlencode }}" target="_blank" rel="noreferrer">{{ detail.run.event_log_path }}</a>{% else %}-{% endif %}</p>
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <h3>Summary</h3>
+    <pre>{{ detail.run.summary | tojson(indent=2) }}</pre>
+    {% if detail.run.error %}
+    <h4>Error</h4>
+    <pre>{{ detail.run.error }}</pre>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h3>실행 타임라인</h3>
+    {% if detail.events %}
+    <ul class="plain-list timeline-list">
+      {% for event in detail.events %}
+      <li class="timeline-item">
+        <div class="timeline-head">
+          <strong>{{ event.stage }}</strong>
+          <span class="status-pill {% if event.status == 'completed' %}status-ok{% elif event.status in ('failed', 'blocked') %}status-warn{% else %}status-muted{% endif %}">{{ event.status }}</span>
+        </div>
+        <div class="subtle">{{ event.timestamp | localtime }} · {{ event.source }}</div>
+        <div>{{ event.message }}</div>
+        {% if event.parent_key or event.subtask_key %}
+        <div class="subtle">
+          {% if event.parent_key %}Parent: <a href="/parents/{{ event.parent_key }}">{{ event.parent_key }}</a>{% endif %}
+          {% if event.subtask_key %}{% if event.parent_key %} · {% endif %}Subtask: <a href="/subtasks/{{ event.subtask_key }}">{{ event.subtask_key }}</a>{% endif %}
+        </div>
+        {% endif %}
+        {% if event.details %}
+        <details>
+          <summary>details</summary>
+          <pre>{{ event.details | tojson(indent=2) }}</pre>
+        </details>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="subtle">기록된 실행 이벤트가 없습니다.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <h3>stdout</h3>
+    <pre>{{ detail.stdout_preview or "-" }}</pre>
+  </div>
+  <div class="card">
+    <h3>stderr</h3>
+    <pre>{{ detail.stderr_preview or "-" }}</pre>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block title %}Planning Board · Multi AI Orchestrator{% endblock %}
+{% block content %}
+<div class="planning-page">
+  <section class="card planning-hero">
+    <div>
+      <p class="eyebrow">Office-Native Planning</p>
+      <h2>Planning Board</h2>
+      <p class="subtle">{{ planning.connector_note }}</p>
+      <div class="badge-row">
+        <span class="badge {% if planning.connectors.jira %}ok{% endif %}">Jira {{ "connected" if planning.connectors.jira else "optional" }}</span>
+        <span class="badge {% if planning.connectors.github %}ok{% endif %}">GitHub {{ "connected" if planning.connectors.github else "optional" }}</span>
+        <span class="badge">mode: {{ planning.mode }}</span>
+      </div>
+    </div>
+    <div class="planning-hero-stats">
+      <span><strong>{{ planning.summary.parent_count }}</strong> parent tasks</span>
+      <span><strong>{{ planning.summary.subtask_count }}</strong> subtasks</span>
+      <span><strong>{{ planning.summary.blocked_count }}</strong> blocked</span>
+      <span><strong>{{ planning.summary.review_count }}</strong> review</span>
+      <span><strong>{{ planning.summary.working_count }}</strong> working</span>
+    </div>
+  </section>
+
+  <section class="planning-toolbar">
+    <div>
+      <a class="button-link" href="/">AI Office로 돌아가기</a>
+      <a class="button-link" href="{{ planning.links.requests }}">Request Task List</a>
+      <a class="button-link" href="{{ planning.links.parents }}">부모 작업 목록</a>
+      <a class="button-link" href="{{ planning.links.subtasks }}">서브태스크 목록</a>
+    </div>
+    <p class="subtle">Jira처럼 상태 컬럼을 가로로 훑고, 각 카드에서 상세 화면으로 들어갈 수 있습니다.</p>
+  </section>
+
+  <section class="planning-console">
+    <div class="planning-section-title">
+      <div>
+        <p class="eyebrow">Create / Edit Console</p>
+        <h3>작업 생성/수정 콘솔</h3>
+      </div>
+      <span class="planning-board-count">office-native</span>
+    </div>
+    <p class="subtle">
+      Jira 없이도 오피스 안에서 작업을 먼저 만들 수 있습니다. 작업 키를 비우면 OFFICE-N 형식으로 자동 발급됩니다.
+      수정 폼에서 비워둔 필드는 기존 값이 유지됩니다.
+    </p>
+    <div class="planning-console-grid">
+      <form class="planning-form" method="post" action="/actions/planning/parents/create">
+        <div class="planning-form-heading">
+          <p class="eyebrow">Parent</p>
+          <h4>새 부모 작업 만들기</h4>
+        </div>
+        <label>작업 키 <input name="jira_key" placeholder="비우면 OFFICE-1" /></label>
+        <label>제목 <input name="summary" required placeholder="예: 메인 화면 온보딩 개선" /></label>
+        <label>상세 지시사항 <textarea name="description" rows="4" placeholder="목표, 배경, 제약사항을 적어주세요."></textarea></label>
+        <label>완료 기준 <textarea name="acceptance" rows="3" placeholder="- 사용자가 확인할 수 있는 결과&#10;- 테스트 또는 검증 조건"></textarea></label>
+        <div class="planning-form-row">
+          <label>Repo <input name="repo" placeholder="owner/repo" /></label>
+          <label>Base Branch <input name="base_branch" placeholder="main" /></label>
+        </div>
+        <div class="planning-form-row">
+          <label>Labels <input name="labels" placeholder="office-native,planning" /></label>
+          <label>상태 <input name="phase" placeholder="Planned" /></label>
+        </div>
+        <button type="submit">부모 작업 생성</button>
+      </form>
+
+      <form class="planning-form" method="post" action="/actions/planning/subtasks/create">
+        <div class="planning-form-heading">
+          <p class="eyebrow">Subtask</p>
+          <h4>새 서브태스크 만들기</h4>
+        </div>
+        <label>부모 작업
+          <select name="parent_key" required>
+            <option value="">선택</option>
+            {% for item in planning.parents %}
+            <option value="{{ item.key }}">{{ item.key }} · {{ item.title }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>작업 키 <input name="jira_key" placeholder="비우면 OFFICE-N" /></label>
+        <label>제목 <input name="title" required placeholder="예: 온보딩 CTA 컴포넌트 구현" /></label>
+        <label>작업 지시사항 <textarea name="description" rows="4" required placeholder="AI 직원에게 맡길 구체적인 작업 내용을 적어주세요."></textarea></label>
+        <label>완료 기준 <textarea name="acceptance" rows="3" placeholder="- 변경사항이 PR로 제출된다.&#10;- npm run build 통과"></textarea></label>
+        <label>허용/권장 경로 <textarea name="allowed_paths" rows="2" placeholder="app/, components/, docs/"></textarea></label>
+        <label>테스트 명령 <textarea name="tests" rows="2" placeholder="npm run build&#10;npm run lint"></textarea></label>
+        <div class="planning-form-row">
+          <label>선행 작업 <input name="dependencies" placeholder="TASK-21, OFFICE-2" /></label>
+          <label>상태 <input name="status" placeholder="Queued" /></label>
+        </div>
+        <button type="submit">서브태스크 생성</button>
+      </form>
+
+      <form class="planning-form" method="post" action="/actions/planning/parents/update">
+        <div class="planning-form-heading">
+          <p class="eyebrow">Parent Edit</p>
+          <h4>부모 작업 지시 수정</h4>
+        </div>
+        <label>수정할 부모 작업
+          <select name="jira_key" required>
+            <option value="">선택</option>
+            {% for item in planning.parents %}
+            <option value="{{ item.key }}">{{ item.key }} · {{ item.title }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>새 제목 <input name="summary" placeholder="비워두면 유지" /></label>
+        <label>새 상세 지시사항 <textarea name="description" rows="4" placeholder="비워두면 유지"></textarea></label>
+        <label>새 완료 기준 <textarea name="acceptance" rows="3" placeholder="비워두면 유지"></textarea></label>
+        <div class="planning-form-row">
+          <label>Repo <input name="repo" placeholder="비워두면 유지" /></label>
+          <label>Base Branch <input name="base_branch" placeholder="비워두면 유지" /></label>
+        </div>
+        <div class="planning-form-row">
+          <label>Labels <input name="labels" placeholder="비워두면 유지" /></label>
+          <label>상태 <input name="phase" placeholder="비워두면 유지" /></label>
+        </div>
+        <button type="submit">부모 작업 수정</button>
+      </form>
+
+      <form class="planning-form" method="post" action="/actions/planning/subtasks/update">
+        <div class="planning-form-heading">
+          <p class="eyebrow">Subtask Edit</p>
+          <h4>서브태스크 실행 지시 수정</h4>
+        </div>
+        <label>수정할 서브태스크
+          <select name="jira_key" required>
+            <option value="">선택</option>
+            {% for item in planning.subtasks %}
+            <option value="{{ item.key }}">{{ item.key }} · {{ item.title }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>새 제목 <input name="title" placeholder="비워두면 유지" /></label>
+        <label>새 작업 지시사항 <textarea name="description" rows="4" placeholder="비워두면 유지"></textarea></label>
+        <label>새 완료 기준 <textarea name="acceptance" rows="3" placeholder="비워두면 유지"></textarea></label>
+        <label>새 허용/권장 경로 <textarea name="allowed_paths" rows="2" placeholder="비워두면 유지"></textarea></label>
+        <label>새 테스트 명령 <textarea name="tests" rows="2" placeholder="비워두면 유지"></textarea></label>
+        <div class="planning-form-row">
+          <label>새 선행 작업 <input name="dependencies" placeholder="비워두면 유지" /></label>
+          <label>상태 변경 <input name="status" placeholder="비워두면 유지" /></label>
+        </div>
+        <button type="submit">서브태스크 수정</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="planning-board-section">
+    <div class="planning-section-title">
+      <div>
+        <p class="eyebrow">Parent Board</p>
+        <h3>부모 작업 칸반</h3>
+      </div>
+      <span class="planning-board-count">{{ planning.summary.parent_count }} issues</span>
+    </div>
+    <div class="jira-board-scroll">
+      <div class="jira-kanban-board parent-kanban-board">
+        {% for column in planning.parent_columns %}
+        <section class="jira-column jira-column-{{ column.key }}">
+          <header>
+            <div>
+              <strong>{{ column.label }}</strong>
+              <small>{{ column.description }}</small>
+            </div>
+            <span>{{ column.cards|length }}</span>
+          </header>
+          <div class="jira-column-cards">
+            {% for item in column.cards %}
+            <article class="jira-issue-card parent-card {% if item.blocked_count %}danger{% elif item.review_count %}warn{% endif %}">
+              <div class="jira-issue-meta">
+                <a href="{{ item.href }}">{{ item.key }}</a>
+                <span>Parent</span>
+              </div>
+              <h4><a href="{{ item.href }}">{{ item.title }}</a></h4>
+              <p>{{ item.latest_plan_summary or item.last_error or item.phase }}</p>
+              <div class="jira-badges">
+                <span>{{ item.phase or item.stage }}</span>
+                <span>{{ item.subtask_count }} subtasks</span>
+                {% if item.working_count %}<span class="active">working {{ item.working_count }}</span>{% endif %}
+                {% if item.review_count %}<span class="warn">review {{ item.review_count }}</span>{% endif %}
+                {% if item.blocked_count %}<span class="danger">blocked {{ item.blocked_count }}</span>{% endif %}
+              </div>
+            </article>
+            {% else %}
+            <div class="jira-empty">비어 있음</div>
+            {% endfor %}
+          </div>
+        </section>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="planning-board-section">
+    <div class="planning-section-title">
+      <div>
+        <p class="eyebrow">Subtask Board</p>
+        <h3>서브태스크 칸반</h3>
+      </div>
+      <span class="planning-board-count">{{ planning.summary.subtask_count }} issues</span>
+    </div>
+    <div class="jira-board-scroll">
+      <div class="jira-kanban-board subtask-kanban-board">
+        {% for column in planning.columns %}
+        <section class="jira-column jira-column-{{ column.key }}">
+          <header>
+            <div>
+              <strong>{{ column.label }}</strong>
+              <small>{{ column.description }}</small>
+            </div>
+            <span>{{ column.cards|length }}</span>
+          </header>
+          <div class="jira-column-cards">
+            {% for item in column.cards %}
+            <article class="jira-issue-card subtask-card {% if item.last_error %}danger{% elif item.pr_url %}warn{% endif %}">
+              <div class="jira-issue-meta">
+                <a href="{{ item.href }}">{{ item.key }}</a>
+                <span>Subtask</span>
+              </div>
+              <h4><a href="{{ item.href }}">{{ item.title }}</a></h4>
+              <p>{{ item.last_error or item.parent_summary or item.status }}</p>
+              <div class="jira-badges">
+                <span>{{ item.status }}</span>
+                {% if item.parent_key %}<span>{{ item.parent_key }}</span>{% endif %}
+                {% if item.dependency_count %}<span>blocked by {{ item.dependency_count }}</span>{% endif %}
+                {% if item.pr_url %}<a href="{{ item.pr_url }}" target="_blank" rel="noreferrer">PR</a>{% endif %}
+                {% if item.preview_supported %}<span class="active">preview</span>{% endif %}
+              </div>
+            </article>
+            {% else %}
+            <div class="jira-empty">비어 있음</div>
+            {% endfor %}
+          </div>
+        </section>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

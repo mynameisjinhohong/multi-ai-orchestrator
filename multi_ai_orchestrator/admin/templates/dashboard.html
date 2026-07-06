@@ -1,0 +1,408 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<section id="dashboard-panel" hx-get="/dashboard" hx-trigger="every 10s" hx-select="#dashboard-panel" hx-target="#dashboard-panel" hx-swap="outerHTML">
+  {% if dashboard.launchd.supported %}
+    {% if dashboard.launchd.loaded and dashboard.launchd.enabled %}
+      {% set autorun_label = "실행 중" %}
+      {% set autorun_class = "status-ok" %}
+      {% set autorun_detail = dashboard.launchd.interval_minutes ~ "분 간격으로 자동 실행 중" %}
+    {% elif dashboard.launchd.enabled %}
+      {% set autorun_label = "활성화됨 (현재 미로드)" %}
+      {% set autorun_class = "status-warn" %}
+      {% set autorun_detail = "설정은 저장되었지만 현재 launchd에 로드되지 않았습니다." %}
+    {% else %}
+      {% set autorun_label = "중지됨" %}
+      {% set autorun_class = "status-muted" %}
+      {% set autorun_detail = "자동 실행 스케줄이 꺼져 있습니다." %}
+    {% endif %}
+  {% else %}
+    {% set autorun_label = "지원 안 됨" %}
+    {% set autorun_class = "status-muted" %}
+    {% set autorun_detail = "자동 실행 스케줄은 macOS에서만 지원합니다." %}
+  {% endif %}
+
+  <div class="card autorun-banner">
+    <div class="section-head autorun-head">
+      <div>
+        <h2>자동 실행 상태</h2>
+        <p class="subtle">오케스트레이터의 정기 실행 스케줄이 현재 켜져 있는지 바로 확인합니다.</p>
+      </div>
+      <span class="status-pill autorun-pill {{ autorun_class }}">{{ autorun_label }}</span>
+    </div>
+    <div class="autorun-grid">
+      <div>
+        <span class="autorun-label">상세</span>
+        <strong>{{ autorun_detail }}</strong>
+      </div>
+      <div>
+        <span class="autorun-label">간격</span>
+        <strong>
+          {% if dashboard.launchd.supported %}
+          {{ dashboard.launchd.interval_minutes }}분
+          {% else %}
+          -
+          {% endif %}
+        </strong>
+      </div>
+      <div>
+        <span class="autorun-label">다음 자동 실행</span>
+        <strong>
+          {% if dashboard.launchd.next_run_at %}
+          {{ dashboard.launchd.next_run_at | localtime }}
+          {% else %}
+          -
+          {% endif %}
+        </strong>
+      </div>
+      <div>
+        <span class="autorun-label">현재 run-once</span>
+        <strong>
+          {% if dashboard.active_run %}
+          실행 중 (run #{{ dashboard.active_run.run_id }})
+          {% else %}
+          없음
+          {% endif %}
+        </strong>
+      </div>
+    </div>
+    <p class="subtle autorun-note">추정 기준: {{ dashboard.launchd.next_run_basis }}</p>
+  </div>
+
+  <div class="hero">
+    <div class="card">
+      <h2>현재 상태</h2>
+      <div class="metric-grid">
+        <div><span class="metric">{{ dashboard.parent_count }}</span><span class="label">Parents</span></div>
+        <div><span class="metric">{{ dashboard.subtask_count }}</span><span class="label">Subtasks</span></div>
+        <div><span class="metric">{{ dashboard.deferred_ticket_count }}</span><span class="label">Deferred Tickets</span></div>
+        <div><span class="metric">{{ dashboard.deferred_subtask_count }}</span><span class="label">Deferred Subtasks</span></div>
+        <div><span class="metric">{{ dashboard.stale_running_count }}</span><span class="label">Stale Running</span></div>
+        <div><span class="metric">{{ dashboard.pr_review_backlog_count }}</span><span class="label">PR Review Backlog</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>빠른 작업</h2>
+      <div class="scheduler-panel">
+        <div class="section-head">
+          <div>
+            <h3>자동 실행 스케줄</h3>
+            <p class="subtle">
+              현재 상태:
+              {% if dashboard.launchd.supported %}
+                {{ autorun_label }}
+                / {{ dashboard.launchd.interval_minutes }}분 간격
+              {% else %}
+                macOS에서만 지원
+              {% endif %}
+            </p>
+          </div>
+        </div>
+        {% if dashboard.launchd.supported %}
+        <div class="button-row scheduler-actions">
+          <form method="post" action="/actions/launchd/schedule" class="inline-form">
+            <label class="inline-field">
+              간격(분)
+              <input type="number" name="interval_minutes" min="5" max="1440" value="{{ dashboard.launchd.interval_minutes }}">
+            </label>
+            <button type="submit" title="입력한 간격으로 launchd 자동 실행을 시작하거나 갱신합니다.">자동 실행 시작/갱신</button>
+          </form>
+          <form method="post" action="/actions/launchd/disable" class="inline-form">
+            <button type="submit" title="자동 실행 스케줄을 중지합니다.">자동 실행 중지</button>
+          </form>
+        </div>
+        <p class="subtle">분 단위 간격으로 `run-once`를 자동 실행합니다. 시작/갱신을 누르면 launchd 설정을 다시 써서 곧바로 반영합니다.</p>
+        {% endif %}
+      </div>
+      <div class="button-row quick-actions">
+        <div class="action-item" data-tooltip="지금 즉시 오케스트레이터 한 사이클을 실행합니다. 새 티켓 조회, 재작업 확인, PR 리뷰 보충까지 전체 흐름을 한 번 수행합니다.">
+          <form method="post" action="/actions/run-once">
+            <button type="submit" title="지금 즉시 오케스트레이터 한 사이클을 실행합니다.">run-once 실행</button>
+          </form>
+          <p class="action-help">오케스트레이션 전체를 지금 한 번 실행합니다.</p>
+        </div>
+        <div class="action-item" data-tooltip="실제로는 멈췄지만 Working으로 남아 있는 서브태스크를 감지해 Queued 상태로 되돌리고 다시 작업할 수 있게 복구합니다.">
+          <form method="post" action="/actions/recover-stale">
+            <button type="submit" title="멈춘 작업 흔적을 복구해 다시 큐에 넣습니다.">stale running 복구</button>
+          </form>
+          <p class="action-help">멈춘 작업 흔적을 복구해 다시 큐에 넣습니다.</p>
+        </div>
+        <div class="action-item" data-tooltip="열려 있는 PR 중 최신 커밋 기준으로 Codex 또는 Gemini 자동 리뷰가 빠진 항목을 찾아 코멘트를 보충합니다.">
+          <form method="post" action="/actions/pr-reviews/backfill">
+            <button type="submit" title="빠진 자동 PR 리뷰 코멘트를 보충합니다.">PR 리뷰 백필</button>
+          </form>
+          <p class="action-help">빠진 자동 PR 리뷰 코멘트를 보충합니다.</p>
+        </div>
+      </div>
+      <p class="subtle">
+        {% if dashboard.active_run %}
+        현재 실행 중: run #{{ dashboard.active_run.run_id }} (PID {{ dashboard.active_run.pid }}) / {{ dashboard.active_run.started_at | localtime }}
+        {% else %}
+        현재 실행 중인 run-once 없음
+        {% endif %}
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-head">
+      <div>
+        <h2>AI 개요</h2>
+        <p class="subtle">현재 등록된 AI, 단계별 역할, 상태, 그리고 사용량을 어디서 확인할지 한 화면에서 봅니다.</p>
+      </div>
+    </div>
+    <p class="subtle">Claude와 Gemini는 공식 사용량 페이지로 바로 이동하고, Codex는 앱 안에서 확인하는 흐름으로 정리했습니다.</p>
+    <div class="ai-grid">
+      {% for item in dashboard.ai_overview %}
+      <article class="ai-card">
+        <div class="ai-topline">
+          <h3>{{ item.name }}</h3>
+          <span class="status-pill {% if item.cooldown_until %}status-warn{% elif item.registered %}status-ok{% else %}status-muted{% endif %}">
+            {{ item.current_status }}
+          </span>
+        </div>
+        <p><strong>등록 상태:</strong> {% if item.registered %}등록됨{% else %}미등록{% endif %}</p>
+        <p><strong>모델/경로:</strong> {{ item.model_label }}</p>
+        <p><strong>역할:</strong></p>
+        <ul class="plain-list compact-list">
+          {% for role in item.roles %}
+          <li>{{ role }}</li>
+          {% endfor %}
+        </ul>
+        <p><strong>잔여량:</strong> {{ item.token_status }}</p>
+        {% if item.usage_link_url %}
+        <div class="inline-form">
+          <a class="button-link" href="{{ item.usage_link_url }}" target="_blank" rel="noopener noreferrer">{{ item.usage_link_label }}</a>
+        </div>
+        {% elif item.usage_link_label %}
+        <p class="subtle">{{ item.usage_link_label }}</p>
+        {% endif %}
+        {% if item.notes %}
+        <p class="subtle">{{ item.notes }}</p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h2>최근 실행</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th>시작</th><th>종료</th></tr></thead>
+        <tbody>
+          {% for run in recent_runs %}
+          <tr>
+            <td><a href="/runs">#{{ run.run_id }}</a></td>
+            <td>{{ run.status }}</td>
+            <td>{{ run.started_at | localtime }}</td>
+            <td>{{ run.finished_at | localtime or "-" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Provider Cooldowns</h2>
+      {% if dashboard.provider_cooldowns %}
+      <ul class="plain-list">
+        {% for item in dashboard.provider_cooldowns %}
+        <li>
+          <strong>{{ item.provider }}</strong> until {{ item.deferred_until | localtime }}
+          <div class="subtle">{{ item.reason }}</div>
+          <form method="post" action="/actions/cooldowns/{{ item.provider }}/clear">
+            <button type="submit">cooldown 해제</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="subtle">현재 cooldown 없음</p>
+      {% endif %}
+    </div>
+  </div>
+
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h2>Request Task List</h2>
+      <p class="subtle">사람이 직접 판단하거나 확인해야 하는 일을 모아둔 목록입니다. 애매한 dependency 승인, 열린 PR 검토, 수동 조치가 필요한 blocked 작업을 함께 봅니다.</p>
+    </div>
+      <a href="/requests">전체 보기</a>
+  </div>
+  <p class="subtle">현재 요청 건수: {{ dashboard.request_task_count }}</p>
+
+  <h3>Dependency 승인 요청</h3>
+  {% if dashboard.pending_dependency_suggestions %}
+  <table>
+    <thead><tr><th>Blocked</th><th>Blocking</th><th>사유</th><th>Confidence</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for item in dashboard.pending_dependency_suggestions %}
+      <tr>
+        <td><a href="/parents/{{ item.blocked_issue }}">{{ item.blocked_issue }}</a></td>
+        <td><a href="/parents/{{ item.blocking_issue }}">{{ item.blocking_issue }}</a></td>
+        <td>{{ item.reason }}</td>
+        <td>{{ "%.2f"|format(item.confidence) }}</td>
+        <td>
+          <div class="button-row">
+            <form method="post" action="/actions/dependencies/{{ item.suggestion_id }}/approve">
+              <button type="submit">승인</button>
+            </form>
+            <form method="post" action="/actions/dependencies/{{ item.suggestion_id }}/reject">
+              <button type="submit">거절</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 승인 대기 중인 dependency 제안이 없습니다.</p>
+  {% endif %}
+
+  <h3>PR 검토 요청</h3>
+  {% if dashboard.request_pr_reviews %}
+  <table>
+    <thead><tr><th>Subtask</th><th>Parent</th><th>제목</th><th>PR</th><th>테스트 링크</th></tr></thead>
+    <tbody>
+      {% for item in dashboard.request_pr_reviews %}
+      <tr>
+        <td><a href="/subtasks/{{ item.jira_key }}">{{ item.jira_key }}</a></td>
+        <td><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td>{{ item.title }}</td>
+        <td>{% if item.pr_url %}<a href="{{ item.pr_url }}" target="_blank" rel="noreferrer">PR #{{ item.pr_number }}</a>{% else %}-{% endif %}</td>
+        <td>
+          {% if item.preview_supported %}
+          {% if item.preview_url %}
+          <a class="button-link" href="{{ item.preview_url }}" target="_blank" rel="noreferrer">열기</a>
+          {% elif item.preview_status == "starting" %}
+          <span class="button-link is-disabled">준비 중...</span>
+          {% else %}
+          <form class="inline-form" method="post" action="/actions/subtasks/{{ item.jira_key }}/preview/start"><button type="submit">시작</button></form>
+          {% endif %}
+          {% else %}
+          -
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 사람이 검토해야 하는 열린 PR이 없습니다.</p>
+  {% endif %}
+
+  <h3>수동 조치 필요</h3>
+  {% if dashboard.request_parent_attention or dashboard.request_manual_attention %}
+  {% if dashboard.request_parent_attention %}
+  <h4>부모 티켓 플래닝/검토 실패</h4>
+  <table>
+    <thead><tr><th>Parent</th><th>제목</th><th>상태</th><th>이유</th></tr></thead>
+    <tbody>
+      {% for item in dashboard.request_parent_attention %}
+      <tr>
+        <td><a href="/parents/{{ item.jira_key }}">{{ item.jira_key }}</a></td>
+        <td>{{ item.summary }}</td>
+        <td>{{ item.phase }}</td>
+        <td>{{ item.last_error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if dashboard.request_manual_attention %}
+  <h4>서브태스크 실패/차단</h4>
+  <table>
+    <thead><tr><th>Subtask</th><th>Parent</th><th>상태</th><th>이유</th></tr></thead>
+    <tbody>
+      {% for item in dashboard.request_manual_attention %}
+      <tr>
+        <td><a href="/subtasks/{{ item.jira_key }}">{{ item.jira_key }}</a></td>
+        <td><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td>{{ item.status }}</td>
+        <td>{{ item.last_error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% else %}
+  <p class="subtle">현재 수동 개입이 필요한 플래닝 실패 또는 blocked 작업이 없습니다.</p>
+  {% endif %}
+</div>
+
+  <div class="grid two">
+    <div class="card">
+      <h2>부모 티켓 상태 분포</h2>
+      <ul class="plain-list">
+        {% for key, value in dashboard.parent_phase_counts.items() %}
+        <li>{{ key }}: {{ value }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="card">
+      <h2>서브태스크 상태 분포</h2>
+      <ul class="plain-list">
+        {% for key, value in dashboard.subtask_status_counts.items() %}
+        <li>{{ key }}: {{ value }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-head">
+      <div>
+        <h2>{{ dashboard.timeline_title or "실행 타임라인" }}</h2>
+        <p class="subtle">현재 실행 중인 런이 있으면 그 타임라인을, 없으면 마지막 런의 최근 단계를 보여줍니다.</p>
+      </div>
+      {% if dashboard.active_run %}
+      <a href="/runs/{{ dashboard.active_run.run_id }}">상세 보기</a>
+      {% elif dashboard.latest_run %}
+      <a href="/runs/{{ dashboard.latest_run.run_id }}">상세 보기</a>
+      {% endif %}
+    </div>
+    {% if dashboard.timeline_events %}
+    <ul class="plain-list timeline-list">
+      {% for event in dashboard.timeline_events %}
+      <li class="timeline-item">
+        <div class="timeline-head">
+          <strong>{{ event.stage }}</strong>
+          <span class="status-pill {% if event.status == 'completed' %}status-ok{% elif event.status in ('failed', 'blocked') %}status-warn{% else %}status-muted{% endif %}">{{ event.status }}</span>
+        </div>
+        <div class="subtle">{{ event.timestamp | localtime }} · run #{{ event.run_id }} · {{ event.source }}</div>
+        <div>{{ event.message }}</div>
+        {% if event.parent_key or event.subtask_key %}
+        <div class="subtle">
+          {% if event.parent_key %}Parent: <a href="/parents/{{ event.parent_key }}">{{ event.parent_key }}</a>{% endif %}
+          {% if event.subtask_key %}{% if event.parent_key %} · {% endif %}Subtask: <a href="/subtasks/{{ event.subtask_key }}">{{ event.subtask_key }}</a>{% endif %}
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="subtle">아직 기록된 실행 이벤트가 없습니다.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>최근 운영 액션</h2>
+    <table>
+      <thead><tr><th>시각</th><th>Action</th><th>Target</th><th>Status</th><th>Actor</th></tr></thead>
+      <tbody>
+        {% for action in recent_actions %}
+        <tr>
+          <td>{{ action.created_at | localtime }}</td>
+          <td>{{ action.action }}</td>
+          <td>{{ action.target_type }} / {{ action.target_key }}</td>
+          <td>{{ action.status }}</td>
+          <td>{{ action.actor }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

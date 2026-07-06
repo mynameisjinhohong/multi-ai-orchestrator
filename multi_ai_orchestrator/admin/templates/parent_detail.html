@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}{{ detail.parent.jira_key }}{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>{{ detail.parent.jira_key }} · {{ detail.parent.summary }}</h2>
+  {% if jira_issue_url(detail.parent.jira_key) %}
+  <p><a href="{{ jira_issue_url(detail.parent.jira_key) }}" target="_blank" rel="noreferrer">Jira에서 열기</a></p>
+  {% endif %}
+  <p><strong>Phase:</strong> {{ detail.parent.phase }}</p>
+  <p><strong>Repo:</strong> {{ detail.parent.repo }} / <strong>Base:</strong> {{ detail.parent.base_branch }}</p>
+  <p><strong>Deferred:</strong> {{ detail.parent.deferred_until | localtime or "-" }}</p>
+  {% if detail.parent.deferred_until %}
+  <form method="post" action="/actions/tickets/{{ detail.parent.jira_key }}/clear-defer">
+    <button type="submit">ticket defer 해제</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <h3>Latest Plan</h3>
+    <pre>{{ detail.plan_payload | tojson(indent=2) }}</pre>
+  </div>
+  <div class="card">
+    <h3>Latest Review</h3>
+    <pre>{{ detail.review_payload | tojson(indent=2) }}</pre>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Subtasks</h3>
+  <table>
+    <thead><tr><th>Key</th><th>Title</th><th>Status</th><th>PR</th></tr></thead>
+    <tbody>
+      {% for row in detail.parent.subtasks %}
+      <tr>
+        <td>
+          {% if jira_issue_url(row.jira_key) %}
+          <a href="{{ jira_issue_url(row.jira_key) }}" target="_blank" rel="noreferrer">{{ row.jira_key }}</a>
+          {% else %}
+          {{ row.jira_key }}
+          {% endif %}
+          <span class="subtle">· <a href="/subtasks/{{ row.jira_key }}">콘솔</a></span>
+        </td>
+        <td>{{ row.title }}</td>
+        <td>{{ row.status }}</td>
+        <td>{% if row.pr_url %}<a href="{{ row.pr_url }}" target="_blank" rel="noreferrer">PR</a>{% else %}-{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Jira Comments</h3>
+  <ul class="plain-list">
+    {% for comment in detail.jira_comments %}
+    <li>
+      <strong>{{ comment.author or "unknown" }}</strong> · {{ (comment.updated_at or comment.created_at) | localtime }}
+      <pre>{{ comment.body }}</pre>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h3>Dependency 제안</h3>
+      <p class="subtle">AI가 이 부모 티켓과 관련해 제안하거나, 이미 반영된 dependency 변경 내역입니다.</p>
+    </div>
+    <a href="/requests">Request Task List</a>
+  </div>
+  {% if detail.dependency_suggestions %}
+  <table>
+    <thead><tr><th>Blocked</th><th>Blocking</th><th>Status</th><th>Confidence</th><th>사유</th></tr></thead>
+    <tbody>
+      {% for item in detail.dependency_suggestions %}
+      <tr>
+        <td>{{ item.blocked_issue }}</td>
+        <td>{{ item.blocking_issue }}</td>
+        <td>{{ item.status }}</td>
+        <td>{{ "%.2f"|format(item.confidence) }}</td>
+        <td>{{ item.reason }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">이 부모 티켓에 연결된 dependency 제안 이력이 없습니다.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>실행 이벤트</h3>
+  {% if detail.events %}
+  <ul class="plain-list timeline-list">
+    {% for event in detail.events %}
+    <li class="timeline-item">
+      <div class="timeline-head">
+        <strong>{{ event.stage }}</strong>
+        <span class="status-pill {% if event.status == 'completed' %}status-ok{% elif event.status in ('failed', 'blocked') %}status-warn{% else %}status-muted{% endif %}">{{ event.status }}</span>
+      </div>
+      <div class="subtle">{{ event.timestamp | localtime }} · run #{{ event.run_id }} · {{ event.source }}</div>
+      <div>{{ event.message }}</div>
+      {% if event.subtask_key %}
+      <div class="subtle">Subtask: <a href="/subtasks/{{ event.subtask_key }}">{{ event.subtask_key }}</a></div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="subtle">이 부모 티켓에 연결된 실행 이벤트가 아직 없습니다.</p>
+  {% endif %}
+</div>
+{% endblock %}

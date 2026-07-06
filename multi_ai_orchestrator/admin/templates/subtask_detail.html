@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}{{ detail.subtask.jira_key }}{% endblock %}
+{% block content %}
+<section id="subtask-detail-panel" hx-get="/subtasks/{{ detail.subtask.jira_key }}" hx-trigger="every 10s" hx-select="#subtask-detail-panel" hx-target="#subtask-detail-panel" hx-swap="outerHTML">
+  <div class="hero">
+    <div class="card">
+      <h2>{{ detail.subtask.jira_key }} · {{ detail.subtask.title }}</h2>
+      {% if jira_issue_url(detail.subtask.jira_key) %}
+      <p><a href="{{ jira_issue_url(detail.subtask.jira_key) }}" target="_blank" rel="noreferrer">Jira에서 열기</a></p>
+      {% endif %}
+      <p><strong>Status:</strong> {{ detail.subtask.status }}</p>
+      <p>
+        <strong>Parent:</strong>
+        <a href="/parents/{{ detail.subtask.parent_jira_key }}">{{ detail.subtask.parent_jira_key }}</a>
+        {% if jira_issue_url(detail.subtask.parent_jira_key) %}
+        <span class="subtle">· <a href="{{ jira_issue_url(detail.subtask.parent_jira_key) }}" target="_blank" rel="noreferrer">Jira</a></span>
+        {% endif %}
+      </p>
+      <p><strong>Branch:</strong> {{ detail.subtask.branch_name }}</p>
+      <p><strong>Worktree:</strong> {{ detail.subtask.worktree_path }}</p>
+      <p><strong>Deferred:</strong> {{ detail.subtask.deferred_until | localtime or "-" }}</p>
+      <div class="button-row">
+        <form method="post" action="/actions/subtasks/{{ detail.subtask.jira_key }}/requeue"><button type="submit">requeue</button></form>
+        {% if detail.subtask.deferred_until %}
+        <form method="post" action="/actions/subtasks/{{ detail.subtask.jira_key }}/clear-defer"><button type="submit">defer 해제</button></form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card">
+      <h3>PR</h3>
+      {% if detail.subtask.pr_url %}
+      <p><a href="{{ detail.subtask.pr_url }}" target="_blank" rel="noreferrer">{{ detail.subtask.pr_url }}</a></p>
+      {% else %}
+      <p class="subtle">PR 없음</p>
+      {% endif %}
+      <p><strong>Dependencies:</strong> {{ detail.subtask.dependencies | join(", ") or "-" }}</p>
+      <p><strong>Latest Worker:</strong> {{ detail.subtask.latest_worker_status or "-" }}</p>
+      <p><strong>Summary:</strong> {{ detail.subtask.latest_worker_summary or "-" }}</p>
+      <p><strong>테스트 링크:</strong>
+        {% if detail.subtask.preview_supported %}
+        {% if detail.subtask.preview_url %}
+        <a href="{{ detail.subtask.preview_url }}" target="_blank" rel="noreferrer">미리보기 열기</a>
+        {% elif detail.subtask.preview_status == "starting" %}
+        <span class="button-link is-disabled">미리보기 준비 중...</span>
+        {% else %}
+        <form class="inline-form" method="post" action="/actions/subtasks/{{ detail.subtask.jira_key }}/preview/start"><button type="submit">미리보기 시작</button></form>
+        {% endif %}
+        {% else %}
+        -
+        {% endif %}
+      </p>
+      {% if detail.subtask.preview_url %}
+      <p class="subtle">{{ detail.subtask.preview_url }}</p>
+      {% endif %}
+      <div class="button-row">
+        {% if detail.subtask.preview_status == "running" %}
+        <form method="post" action="/actions/subtasks/{{ detail.subtask.jira_key }}/preview/stop"><button type="submit">preview 중지</button></form>
+        {% endif %}
+        {% if detail.subtask.screenshot_desktop_path %}
+        <a class="button-link" href="/files?path={{ detail.subtask.screenshot_desktop_path | urlencode }}" target="_blank" rel="noreferrer">스크린샷(데스크톱)</a>
+        {% endif %}
+        {% if detail.subtask.screenshot_mobile_path %}
+        <a class="button-link" href="/files?path={{ detail.subtask.screenshot_mobile_path | urlencode }}" target="_blank" rel="noreferrer">스크린샷(모바일)</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h3>Description</h3>
+      <pre>{{ detail.description }}</pre>
+      {% if detail.metadata %}
+      <h4>Metadata</h4>
+      <pre>{{ detail.metadata | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
+    <div class="card">
+      <h3>Latest Transcript</h3>
+      <pre>{{ detail.transcript_payload | tojson(indent=2) }}</pre>
+      <h4>Evaluator</h4>
+      <pre>{{ detail.evaluator_payload | tojson(indent=2) }}</pre>
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h3>Changed Files</h3>
+      <ul class="plain-list">
+        {% for path in detail.changed_files %}
+        <li>{{ path }}</li>
+        {% endfor %}
+      </ul>
+      <h4>Tests</h4>
+      <pre>{{ detail.tests | tojson(indent=2) }}</pre>
+    </div>
+    <div class="card">
+      <h3>Artifacts</h3>
+      <ul class="plain-list">
+        {% for item in detail.artifacts %}
+        <li>
+          <a href="/files?path={{ item.path | urlencode }}" target="_blank" rel="noreferrer">{{ item.relative_path }}</a>
+          <span class="subtle">({{ item.size }} bytes)</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h3>Worker Runs</h3>
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th>Created</th><th>Updated</th></tr></thead>
+        <tbody>
+        {% for run in detail.worker_runs %}
+        <tr>
+          <td>{{ run.id }}</td>
+          <td>{{ run.status }}</td>
+          <td>{{ run.created_at | localtime }}</td>
+          <td>{{ run.updated_at | localtime }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Notifications</h3>
+      <ul class="plain-list">
+        {% for item in detail.notifications %}
+        <li>{{ item.sent_at | localtime }} · {{ item.kind }} · {{ item.channel }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h3>실행 이벤트</h3>
+      {% if detail.events %}
+      <ul class="plain-list timeline-list">
+        {% for event in detail.events %}
+        <li class="timeline-item">
+          <div class="timeline-head">
+            <strong>{{ event.stage }}</strong>
+            <span class="status-pill {% if event.status == 'completed' %}status-ok{% elif event.status in ('failed', 'blocked') %}status-warn{% else %}status-muted{% endif %}">{{ event.status }}</span>
+          </div>
+          <div class="subtle">{{ event.timestamp | localtime }} · run #{{ event.run_id }} · {{ event.source }}</div>
+          <div>{{ event.message }}</div>
+          {% if event.parent_key %}
+          <div class="subtle">Parent: <a href="/parents/{{ event.parent_key }}">{{ event.parent_key }}</a></div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="subtle">이 서브태스크에 연결된 실행 이벤트가 아직 없습니다.</p>
+      {% endif %}
+    </div>
+    <div class="card">
+      <h3>Jira Comments</h3>
+      <ul class="plain-list">
+        {% for comment in detail.jira_comments %}
+        <li><strong>{{ comment.author or "unknown" }}</strong> · {{ (comment.updated_at or comment.created_at) | localtime }}<pre>{{ comment.body }}</pre></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="card">
+      <h3>PR Context</h3>
+      <pre>{{ detail.pr_context | tojson(indent=2) }}</pre>
+    </div>
+  </div>
+</section>
+{% if detail.subtask.preview_status == "starting" %}
+<script>
+  window.setTimeout(() => {
+    window.location.reload();
+  }, 2500);
+</script>
+{% endif %}
+{% endblock %}

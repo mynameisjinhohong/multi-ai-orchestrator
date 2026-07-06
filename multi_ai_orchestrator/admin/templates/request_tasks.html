@@ -1,0 +1,450 @@
+{% extends "base.html" %}
+{% block title %}Request Task List{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h2>Request Task List</h2>
+      <p class="subtle">사람이 직접 승인하거나 검토해야 하는 일과, 에이전트가 남긴 제안 및 수동 개입 세션을 한곳에 모아둔 탭입니다.</p>
+    </div>
+  </div>
+  <p><strong>총 요청 건수:</strong> {{ request_tasks.total_count }}</p>
+</div>
+
+<div class="card">
+  <h3>오케스트레이터 유지보수 패치 승인</h3>
+  {% if request_tasks.secretary_autonomy == "auto_apply" %}
+  <p class="subtle">비서 자동 적용 모드입니다. 제가 만든 패치는 diff 생성 후 검증이 통과하면 사람의 최종 승인 없이 원본 코드에 적용됩니다. 검증 실패 또는 적용 예외가 있으면 이 영역에 승인 대기/실패 항목으로 남습니다.</p>
+  {% else %}
+  <p class="subtle">제가 오케스트레이터 본체 문제를 분석해 만든 패치 초안입니다. diff와 검증 결과를 확인한 뒤 사람이 승인해야 실제 코드에 적용됩니다.</p>
+  {% endif %}
+  {% if request_tasks.maintenance_requests %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>상태</th>
+        <th>요청</th>
+        <th>진단/요약</th>
+        <th>변경 파일</th>
+        <th>검증</th>
+        <th>자료</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.maintenance_requests %}
+      <tr id="maintenance-request-{{ item.request_id }}" class="request-anchor-target">
+        <td data-label="ID">#{{ item.request_id }}</td>
+        <td data-label="상태">{{ item.status }}</td>
+        <td data-label="요청">{{ item.title }}</td>
+        <td data-label="진단/요약"><pre class="inline-pre">{{ item.diagnosis or item.request_text }}</pre></td>
+        <td data-label="변경 파일">
+          {% if item.changed_files or item.deleted_files %}
+          <div class="stack compact">
+            {% for path in item.changed_files[:8] %}
+            <code>{{ path }}</code>
+            {% endfor %}
+            {% for path in item.deleted_files[:8] %}
+            <code>delete: {{ path }}</code>
+            {% endfor %}
+            {% if item.changed_files|length + item.deleted_files|length > 16 %}
+            <span class="subtle">외 {{ item.changed_files|length + item.deleted_files|length - 16 }}개</span>
+            {% endif %}
+          </div>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td data-label="검증">
+          {% if item.tests %}
+          <div class="stack compact">
+            {% for test in item.tests %}
+            <span><code>{{ test.command }}</code> exit {{ test.exit_code }}</span>
+            {% endfor %}
+          </div>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td data-label="자료">
+          <div class="stack compact">
+            {% if item.diff_path %}
+            <a class="button-link" href="/files/text?path={{ item.diff_path|urlencode }}" target="_blank" rel="noreferrer">diff 보기</a>
+            {% endif %}
+            {% if item.stdout_path %}
+            <a class="button-link" href="/files/text?path={{ item.stdout_path|urlencode }}" target="_blank" rel="noreferrer">stdout</a>
+            {% endif %}
+            {% if item.stderr_path %}
+            <a class="button-link" href="/files/text?path={{ item.stderr_path|urlencode }}" target="_blank" rel="noreferrer">stderr</a>
+            {% endif %}
+          </div>
+        </td>
+        <td data-label="Action">
+          <div class="stack compact">
+            {% if item.status == "pending_approval" %}
+            {% if request_tasks.secretary_autonomy == "auto_apply" %}
+            <span class="subtle">자동 적용이 보류된 항목입니다. 진단/검증 결과를 확인한 뒤 수동 적용 또는 거절할 수 있습니다.</span>
+            {% endif %}
+            <form method="post" action="/actions/maintenance/{{ item.request_id }}/apply">
+              <button type="submit">패치 적용 승인</button>
+            </form>
+            <form method="post" action="/actions/maintenance/{{ item.request_id }}/reject">
+              <button type="submit">거절</button>
+            </form>
+            {% elif item.status == "failed" %}
+            <form method="post" action="/actions/maintenance/{{ item.request_id }}/reject">
+              <button type="submit">실패 항목 닫기</button>
+            </form>
+            {% elif item.status == "running" %}
+            {% if request_tasks.secretary_autonomy == "auto_apply" %}
+            <span class="subtle">제가 자동 적용용 패치를 생성/검증 중입니다. 검증이 통과하면 자동 적용됩니다.</span>
+            {% else %}
+            <span class="subtle">제가 패치 초안을 작성 중입니다.</span>
+            {% endif %}
+            {% else %}
+            <span class="subtle">처리 완료</span>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 승인 대기 중인 오케스트레이터 유지보수 패치가 없습니다.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>수동 조치 필요</h3>
+  {% if request_tasks.manual_attention_parents or request_tasks.manual_attention_subtasks %}
+  {% if request_tasks.manual_attention_parents %}
+  <h4>부모 티켓 플래닝/검토 실패</h4>
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Parent</th>
+        <th>제목</th>
+        <th>상태</th>
+        <th>이유</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.manual_attention_parents %}
+      <tr id="manual-parent-{{ item.jira_key }}" class="request-anchor-target">
+        <td data-label="Parent"><a href="/parents/{{ item.jira_key }}">{{ item.jira_key }}</a></td>
+        <td data-label="제목">{{ item.summary }}</td>
+        <td data-label="상태">{{ item.phase }}</td>
+        <td data-label="이유">{{ item.last_error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if request_tasks.manual_attention_subtasks %}
+  <h4>서브태스크 실패/차단</h4>
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Subtask</th>
+        <th>Parent</th>
+        <th>상태</th>
+        <th>이유</th>
+        <th>PR</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.manual_attention_subtasks %}
+      <tr id="manual_attention-{{ item.jira_key }}" class="request-anchor-target">
+        <td data-label="Subtask"><a href="/subtasks/{{ item.jira_key }}">{{ item.jira_key }}</a></td>
+        <td data-label="Parent"><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td data-label="상태">{{ item.status }}</td>
+        <td data-label="이유">{{ item.last_error }}</td>
+        <td data-label="PR">{% if item.pr_url %}<a href="{{ item.pr_url }}" target="_blank" rel="noreferrer">PR #{{ item.pr_number }}</a>{% else %}-{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% else %}
+  <p class="subtle">현재 수동 개입이 필요한 플래닝 실패 또는 blocked 작업이 없습니다.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>PR 검토 요청</h3>
+  {% if request_tasks.pr_review_requests %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Subtask</th>
+        <th>Parent</th>
+        <th>제목</th>
+        <th>PR</th>
+        <th>테스트 링크</th>
+        <th>스크린샷</th>
+        <th>최근 상태</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.pr_review_requests %}
+      <tr id="pr_review-{{ item.jira_key }}" class="request-anchor-target">
+        <td data-label="Subtask"><a href="/subtasks/{{ item.jira_key }}">{{ item.jira_key }}</a></td>
+        <td data-label="Parent"><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td data-label="제목">{{ item.title }}</td>
+        <td data-label="PR">{% if item.pr_url %}<a href="{{ item.pr_url }}" target="_blank" rel="noreferrer">PR #{{ item.pr_number }}</a>{% else %}-{% endif %}</td>
+        <td data-label="테스트 링크">
+          {% if item.preview_supported %}
+          <div class="button-row">
+            {% if item.preview_url %}
+            <a class="button-link" href="{{ item.preview_url }}" target="_blank" rel="noreferrer">테스트 링크 열기</a>
+            {% elif item.preview_status == "starting" %}
+            <span class="button-link is-disabled">프리뷰 준비 중...</span>
+            {% else %}
+            <form method="post" action="/actions/subtasks/{{ item.jira_key }}/preview/start">
+              <button type="submit">프리뷰 시작</button>
+            </form>
+            {% endif %}
+            {% if item.preview_status == "running" %}
+            <form method="post" action="/actions/subtasks/{{ item.jira_key }}/preview/stop">
+              <button type="submit">중지</button>
+            </form>
+            {% endif %}
+          </div>
+          {% if item.preview_url %}
+          <div class="subtle">{{ item.preview_url }}</div>
+          {% elif item.preview_status == "failed" %}
+          <div class="subtle">직전 프리뷰 시작 실패</div>
+          {% endif %}
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td data-label="스크린샷">
+          <div class="button-row">
+            {% if item.screenshot_desktop_path %}
+            <a class="button-link" href="/files?path={{ item.screenshot_desktop_path|urlencode }}" target="_blank" rel="noreferrer">데스크톱</a>
+            {% endif %}
+            {% if item.screenshot_mobile_path %}
+            <a class="button-link" href="/files?path={{ item.screenshot_mobile_path|urlencode }}" target="_blank" rel="noreferrer">모바일</a>
+            {% endif %}
+            {% if not item.screenshot_desktop_path and not item.screenshot_mobile_path %}
+            -
+            {% endif %}
+          </div>
+        </td>
+        <td data-label="최근 상태">{{ item.status }}</td>
+        <td data-label="Action">
+          <div class="stack compact">
+            {% if item.active_pr_handoff_id %}
+            <a class="button-link" href="/handoffs/{{ item.active_pr_handoff_id }}">대화 콘솔 열기</a>
+            {% else %}
+            <form method="post" action="/actions/subtasks/{{ item.jira_key }}/pr-handoff/start">
+              <button type="submit">대화로 이어받기</button>
+            </form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 사람이 검토해야 하는 열린 PR이 없습니다.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>민감 산출물 승인 요청</h3>
+  <p class="subtle">일반 승인과 현재 로컬 파일 병합이 필요한 요청을 함께 표시합니다. 대화로 처리 방향을 정한 뒤 최종 적용 방식은 사람이 선택합니다.</p>
+  {% if request_tasks.sensitive_output_approvals %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Subtask</th>
+        <th>Parent</th>
+        <th>상태</th>
+        <th>적용 대상</th>
+        <th>설명</th>
+        <th>사유</th>
+        <th>Diff</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.sensitive_output_approvals %}
+      <tr id="sensitive-output-{{ item.request_id }}" class="request-anchor-target">
+        <td data-label="Subtask"><a href="/subtasks/{{ item.subtask_key }}">{{ item.subtask_key }}</a></td>
+        <td data-label="Parent"><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td data-label="상태">{% if item.status == "merge_required" %}병합 검토 필요{% else %}승인 대기{% endif %}</td>
+        <td data-label="적용 대상"><code>{{ item.target_path }}</code></td>
+        <td data-label="설명">{{ item.draft_description or "-" }}</td>
+        <td data-label="사유">{{ item.request_reason }}</td>
+        <td data-label="Diff">
+          <a class="button-link" href="/sensitive-outputs/{{ item.request_id }}/diff" target="_blank" rel="noreferrer">Diff 보기</a>
+        </td>
+        <td data-label="Action">
+          <div class="stack compact">
+            {% if item.active_handoff_id %}
+            <a class="button-link" href="/handoffs/{{ item.active_handoff_id }}">대화 콘솔 열기</a>
+            {% else %}
+            <form method="post" action="/actions/sensitive-outputs/{{ item.request_id }}/handoff/start">
+              <button type="submit">대화로 이어받기</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/actions/sensitive-outputs/{{ item.request_id }}/approve">
+              <button type="submit">{% if item.status == "merge_required" %}초안으로 덮어쓰기{% else %}적용 승인{% endif %}</button>
+            </form>
+            {% if item.status == "merge_required" %}
+            <form method="post" action="/actions/sensitive-outputs/{{ item.request_id }}/mark-merged">
+              <button type="submit">현재 파일을 병합 결과로 확정</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/actions/sensitive-outputs/{{ item.request_id }}/reject">
+              <button type="submit">거절</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 사람이 검증하고 적용해야 하는 민감 산출물 초안이 없습니다.</p>
+  {% endif %}
+</div>
+
+{% include "_operator_suggestions_card.html" %}
+
+<div class="card">
+  <h3>대화형 수동 개입 세션</h3>
+  {% if request_tasks.active_manual_handoffs %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Subtask</th>
+        <th>Parent</th>
+        <th>제목</th>
+        <th>상태</th>
+        <th>컨텍스트</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.active_manual_handoffs %}
+      <tr id="manual-handoff-{{ item.handoff_id }}" class="request-anchor-target">
+        <td data-label="Subtask"><a href="/subtasks/{{ item.subtask_key }}">{{ item.subtask_key or "-" }}</a></td>
+        <td data-label="Parent"><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key or "-" }}</a></td>
+        <td data-label="제목">{{ item.title }}</td>
+        <td data-label="상태">{{ item.status }}</td>
+        <td data-label="컨텍스트">
+          {% if item.context_path %}
+          <a class="button-link" href="/files/text?path={{ item.context_path|urlencode }}" target="_blank" rel="noreferrer">컨텍스트 보기</a>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td data-label="Action">
+          <div class="stack compact">
+            <a class="button-link" href="/handoffs/{{ item.handoff_id }}">대화 콘솔 열기</a>
+            {% if item.source_type == "operator_suggestion" %}
+            <form method="post" action="/actions/handoffs/{{ item.handoff_id }}/complete-suggestion">
+              <button type="submit">제안 완료</button>
+            </form>
+            <form method="post" action="/actions/handoffs/{{ item.handoff_id }}/return-suggestion">
+              <button type="submit">제안 사항으로 되돌리기</button>
+            </form>
+            {% elif item.source_type == "sensitive_output_request" %}
+            <form method="post" action="/actions/handoffs/{{ item.handoff_id }}/return-sensitive-output">
+              <button type="submit">승인 요청으로 돌아가기</button>
+            </form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 사람이 직접 이어받아 처리 중인 대화형 수동 개입 세션이 없습니다.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>Dependency 승인 요청</h3>
+  {% if request_tasks.dependency_approvals %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Blocked</th>
+        <th>Blocking</th>
+        <th>Confidence</th>
+        <th>사유</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in request_tasks.dependency_approvals %}
+      <tr id="dependency-approval-{{ item.suggestion_id }}" class="request-anchor-target">
+        <td data-label="ID">#{{ item.suggestion_id }}</td>
+        <td data-label="Blocked"><a href="/parents/{{ item.blocked_issue }}">{{ item.blocked_issue }}</a></td>
+        <td data-label="Blocking"><a href="/parents/{{ item.blocking_issue }}">{{ item.blocking_issue }}</a></td>
+        <td data-label="Confidence">{{ "%.2f"|format(item.confidence) }}</td>
+        <td data-label="사유">{{ item.reason }}</td>
+        <td data-label="Action">
+          <div class="button-row">
+            <form method="post" action="/actions/dependencies/{{ item.suggestion_id }}/approve">
+              <button type="submit">승인</button>
+            </form>
+            <form method="post" action="/actions/dependencies/{{ item.suggestion_id }}/reject">
+              <button type="submit">거절</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 사람이 승인해야 하는 dependency 제안이 없습니다.</p>
+  {% endif %}
+</div>
+{% if request_tasks.has_starting_preview %}
+<script>
+  window.setTimeout(() => {
+    window.location.reload();
+  }, 2500);
+</script>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  (function () {
+    function scrollToRequestAnchor() {
+      var anchor = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : "";
+      if (!anchor) return;
+      var target = document.getElementById(anchor);
+      if (!target) return;
+      window.setTimeout(function () {
+        target.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          block: "center"
+        });
+        target.classList.remove("request-anchor-highlight");
+        void target.offsetWidth;
+        target.classList.add("request-anchor-highlight");
+      }, 80);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", scrollToRequestAnchor);
+    } else {
+      scrollToRequestAnchor();
+    }
+    window.addEventListener("hashchange", scrollToRequestAnchor);
+  })();
+</script>
+{% endblock %}

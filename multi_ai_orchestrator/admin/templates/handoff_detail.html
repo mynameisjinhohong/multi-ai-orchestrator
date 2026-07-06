@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block title %}Manual Handoff{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h2>대화형 수동 개입</h2>
+      {% if handoff.source_type == "sensitive_output_request" %}
+      <p class="subtle">민감 산출물의 적용 방향을 에이전트와 함께 검토합니다. 대화만으로 파일이 승인되지는 않으며, 최종 반영은 아래 처리 버튼으로 결정합니다.</p>
+      <p class="subtle">에이전트에게 민감 파일 내용을 읽도록 요청하면 선택한 AI 공급자에게 해당 내용이 전달될 수 있습니다. 필요한 값만 다루고, 비밀값 전체를 응답에 출력하지 않도록 요청하십시오.</p>
+      {% elif handoff.source_type == "pull_request" %}
+      <p class="subtle">열린 PR의 리뷰 맥락을 에이전트와 바로 이어받습니다. 대화에서 정리한 방향은 아래 “AI에 다시 넘기기”로 같은 PR 재작업 큐에 전달할 수 있습니다.</p>
+      {% else %}
+      <p class="subtle">자동 실행은 이 세션이 열려 있는 동안 보류됩니다. 여기서 바로 에이전트와 대화를 이어가며 처리 방향을 정리할 수 있습니다.</p>
+      {% endif %}
+    </div>
+  </div>
+  <p><strong>Subtask:</strong> <a href="/subtasks/{{ handoff.subtask_key }}">{{ handoff.subtask_key or "-" }}</a></p>
+  <p><strong>Parent:</strong> <a href="/parents/{{ handoff.parent_jira_key }}">{{ handoff.parent_jira_key or "-" }}</a></p>
+  <p><strong>세션 상태:</strong> {{ handoff.status }}</p>
+  {% if handoff.context_path %}
+  <p><a class="button-link" href="/files/text?path={{ handoff.context_path|urlencode }}" target="_blank" rel="noreferrer">컨텍스트 파일 원문 보기</a></p>
+  {% endif %}
+</div>
+
+<div class="card" id="handoff-chat-root" data-handoff-id="{{ handoff.handoff_id }}" data-default-provider="{{ chat_state.recommended_provider }}">
+  <div class="section-head">
+    <div>
+      <h3>라이브 대화 콘솔</h3>
+      <p class="subtle">에이전트를 선택하면 대화가 시작됩니다. 답변 중에는 잠시 입력이 비활성화됩니다.</p>
+    </div>
+    <div class="button-row">
+      <button type="button" data-provider="claude">Claude로 시작</button>
+      <button type="button" data-provider="codex">Codex로 시작</button>
+      <button type="button" id="handoff-chat-stop">중단</button>
+    </div>
+  </div>
+  <p><strong>현재 에이전트:</strong> <span id="handoff-chat-provider">{{ chat_state.provider }}</span></p>
+  <p><strong>대화 상태:</strong> <span id="handoff-chat-status">{{ chat_state.status }}</span></p>
+  <p class="error" id="handoff-chat-error" {% if not chat_state.last_error %}hidden{% endif %}>{{ chat_state.last_error }}</p>
+  <div id="handoff-chat-transcript" class="stack" style="max-height: 480px; overflow-y: auto;"></div>
+  <form id="handoff-chat-form" class="stack">
+    <textarea
+      id="handoff-chat-input"
+      rows="6"
+      wrap="soft"
+      placeholder="예: legacy 파일은 삭제하고, 같은 PR에서 관련 링크와 import 정리까지 같이 해주십시오.&#10;Shift+Enter로 줄바꿈, Enter로 전송"
+    ></textarea>
+    <div class="button-row">
+      <button type="submit">메시지 보내기</button>
+      <span class="subtle" id="handoff-chat-updated">마지막 갱신: {{ chat_state.updated_at }}</span>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h3>대화 프롬프트 원문</h3>
+  <p class="subtle">라이브 콘솔의 첫 메시지로 자동 투입되는 handoff 프롬프트입니다.</p>
+  <textarea rows="12" readonly>{{ handoff.prompt_text }}</textarea>
+</div>
+
+{% if handoff.source_type == "operator_suggestion" or handoff.source_type == "pull_request" %}
+<div class="card">
+  <h3>AI에 다시 넘기기</h3>
+  <p class="subtle">
+    {% if handoff.source_type == "pull_request" %}
+    사람이 정리한 PR 수정 방향을 적어주면, 다음 오케스트레이션 실행에서 같은 PR의 재작업 피드백으로 넘깁니다.
+    {% else %}
+    사람이 정리한 방향을 간단히 적어주면, 다음 오케스트레이션 실행에서 재작업 큐로 넘깁니다.
+    {% endif %}
+  </p>
+  <form method="post" action="/actions/handoffs/{{ handoff.handoff_id }}/resume-ai" class="stack">
+    <textarea
+      name="response"
+      rows="7"
+      placeholder="{% if handoff.source_type == 'pull_request' %}예: 현재 PR에서 manifest 기준 선택 이미지만 유지하고, 중복 에셋과 오래된 문서 링크는 정리해주십시오.{% else %}예: 헤더 관련 legacy 스타일은 제거하고, 새 토큰 구조에 맞춰 같은 PR에서 후속 수정해주십시오.{% endif %}"
+    ></textarea>
+    <button type="submit">AI에 다시 넘기기</button>
+  </form>
+</div>
+{% endif %}
+
+{% if handoff.status == "active" and handoff.source_type == "operator_suggestion" %}
+<div class="card">
+  <h3>제안 사항 완료 처리</h3>
+  <p class="subtle">대화로 확인이나 수동 조치를 마쳤다면, 원래 에이전트 제안 사항을 완료 처리하고 이 세션을 닫습니다. AI 재작업 요청은 만들지 않습니다.</p>
+  <form method="post" action="/actions/handoffs/{{ handoff.handoff_id }}/complete-suggestion">
+    <button type="submit">제안 완료하고 세션 닫기</button>
+  </form>
+</div>
+{% elif handoff.status == "active" and handoff.source_type != "sensitive_output_request" %}
+<div class="card">
+  <h3>수동 처리 후 자동 진행 재개</h3>
+  <p class="subtle">사람이 직접 필요한 조치를 마쳤다면, 이 버튼으로 자동 보류를 풀고 다음 오케스트레이션 때 다시 흐르게 할 수 있습니다.</p>
+  <form method="post" action="/actions/handoffs/{{ handoff.handoff_id }}/complete-manual">
+    <button type="submit">수동 처리 완료</button>
+  </form>
+</div>
+{% endif %}
+
+{% if handoff.status == "active" and handoff.source_type == "sensitive_output_request" and sensitive_output %}
+<div class="card">
+  <h3>민감 산출물 처리</h3>
+  <p><strong>대상:</strong> <code>{{ sensitive_output.target_path }}</code></p>
+  <p><strong>요청 상태:</strong> {{ sensitive_output.status }}</p>
+  <p class="subtle">대화에서 정리한 결론에 따라 최종 처리 방식을 선택하십시오. 이 액션을 실행하면 대화 세션도 함께 종료됩니다.</p>
+  <div class="button-row">
+    <form method="post" action="/actions/sensitive-outputs/{{ sensitive_output.request_id }}/approve">
+      <button type="submit">{% if sensitive_output.status == "merge_required" %}초안으로 덮어쓰기{% else %}적용 승인{% endif %}</button>
+    </form>
+    {% if sensitive_output.status == "merge_required" %}
+    <form method="post" action="/actions/sensitive-outputs/{{ sensitive_output.request_id }}/mark-merged">
+      <button type="submit">현재 파일을 병합 결과로 확정</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/actions/sensitive-outputs/{{ sensitive_output.request_id }}/reject">
+      <button type="submit">거절</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h3>승인 요청으로 돌아가기</h3>
+  <p class="subtle">아직 결정을 내리지 않고 대화 세션만 닫은 뒤 Request Task List에서 다시 검토합니다.</p>
+  <form method="post" action="/actions/handoffs/{{ handoff.handoff_id }}/return-sensitive-output">
+    <button type="submit">민감 산출물 승인 요청으로 돌아가기</button>
+  </form>
+</div>
+{% endif %}
+
+{% if handoff.status == "active" and handoff.source_type == "operator_suggestion" %}
+<div class="card">
+  <h3>제안 사항으로 되돌리기</h3>
+  <p class="subtle">대화로 이어받은 결정을 취소하고, 원래 에이전트 제안 사항 목록에서 다시 검토할 수 있게 되돌립니다.</p>
+  <form method="post" action="/actions/handoffs/{{ handoff.handoff_id }}/return-suggestion">
+    <button type="submit">제안 사항으로 되돌리기</button>
+  </form>
+</div>
+{% endif %}
+
+<script>
+(() => {
+  const root = document.getElementById("handoff-chat-root");
+  if (!root) return;
+  const handoffId = root.dataset.handoffId;
+  const defaultProvider = root.dataset.defaultProvider || "claude";
+  const transcript = document.getElementById("handoff-chat-transcript");
+  const statusEl = document.getElementById("handoff-chat-status");
+  const providerEl = document.getElementById("handoff-chat-provider");
+  const errorEl = document.getElementById("handoff-chat-error");
+  const updatedEl = document.getElementById("handoff-chat-updated");
+  const form = document.getElementById("handoff-chat-form");
+  const input = document.getElementById("handoff-chat-input");
+  const stopButton = document.getElementById("handoff-chat-stop");
+  const providerButtons = Array.from(root.querySelectorAll("[data-provider]"));
+  let followTail = true;
+  let lastTranscriptSignature = "";
+
+  function messageCard(role, content, createdAt) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const heading = document.createElement("div");
+    heading.className = "section-head";
+    const title = document.createElement("strong");
+    title.textContent = role === "user" ? "You" : "AI";
+    heading.appendChild(title);
+    if (createdAt) {
+      const meta = document.createElement("span");
+      meta.className = "subtle";
+      meta.textContent = createdAt;
+      heading.appendChild(meta);
+    }
+    const pre = document.createElement("pre");
+    pre.textContent = content;
+    card.appendChild(heading);
+    card.appendChild(pre);
+    return card;
+  }
+
+  function transcriptContainsNode(node) {
+    if (!node) return false;
+    const element = node.nodeType === Node.TEXT_NODE ? node.parentNode : node;
+    return element === transcript || transcript.contains(element);
+  }
+
+  function selectionInsideTranscript() {
+    const selection = window.getSelection();
+    return Boolean(
+      selection
+      && !selection.isCollapsed
+      && (transcriptContainsNode(selection.anchorNode) || transcriptContainsNode(selection.focusNode))
+    );
+  }
+
+  function renderTranscript(state) {
+    const nextTranscriptSignature = JSON.stringify({
+      messages: state.messages || [],
+      partial_assistant_text: state.partial_assistant_text || ""
+    });
+    if (nextTranscriptSignature === lastTranscriptSignature || selectionInsideTranscript()) {
+      return;
+    }
+
+    const wasNearBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 48;
+    transcript.replaceChildren();
+    (state.messages || []).forEach((message) => {
+      transcript.appendChild(messageCard(message.role, message.content, message.created_at));
+    });
+    if (state.partial_assistant_text) {
+      transcript.appendChild(messageCard("assistant", state.partial_assistant_text, "응답 생성 중"));
+    }
+    lastTranscriptSignature = nextTranscriptSignature;
+    if (followTail || wasNearBottom) {
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+  }
+
+  function render(state) {
+    if (state && state.error) {
+      errorEl.hidden = false;
+      errorEl.textContent = state.error;
+      return;
+    }
+    statusEl.textContent = state.status || "-";
+    providerEl.textContent = state.provider || defaultProvider;
+    updatedEl.textContent = `마지막 갱신: ${state.updated_at || "-"}`;
+    if (state.last_error) {
+      errorEl.hidden = false;
+      errorEl.textContent = state.last_error;
+    } else {
+      errorEl.hidden = true;
+      errorEl.textContent = "";
+    }
+    renderTranscript(state);
+    input.disabled = !state.can_send;
+    stopButton.disabled = !state.can_stop;
+    providerButtons.forEach((button) => {
+      button.disabled = !state.can_start;
+    });
+  }
+
+  async function load() {
+    const response = await fetch(`/api/handoffs/${handoffId}/chat`);
+    const state = await response.json();
+    render(state);
+  }
+
+  async function start(provider) {
+    const response = await fetch(`/api/handoffs/${handoffId}/chat/start`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({provider})
+    });
+    const state = await response.json();
+    render(state);
+  }
+
+  async function send(message) {
+    const response = await fetch(`/api/handoffs/${handoffId}/chat/message`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message})
+    });
+    const state = await response.json();
+    render(state);
+  }
+
+  async function stop() {
+    const response = await fetch(`/api/handoffs/${handoffId}/chat/stop`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: "{}"
+    });
+    const state = await response.json();
+    render(state);
+  }
+
+  function autosizeTextarea(textarea) {
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`;
+  }
+
+  function submitOnEnter(event) {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    form.requestSubmit();
+  }
+
+  providerButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      followTail = true;
+      start(button.dataset.provider);
+    });
+  });
+
+  stopButton.addEventListener("click", () => {
+    followTail = true;
+    stop();
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const message = input.value.trim();
+    if (!message) return;
+    input.value = "";
+    autosizeTextarea(input);
+    followTail = true;
+    send(message);
+  });
+
+  input.addEventListener("input", () => autosizeTextarea(input));
+  input.addEventListener("keydown", submitOnEnter);
+  autosizeTextarea(input);
+
+  transcript.addEventListener("scroll", () => {
+    followTail = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 48;
+  });
+
+  load();
+  window.setInterval(load, 1500);
+})();
+</script>
+{% endblock %}

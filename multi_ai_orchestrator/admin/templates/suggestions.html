@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Suggestions{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="section-head">
+    <div>
+      <h2>Suggestions</h2>
+      <p class="subtle">에이전트가 작업 마무리 시점에 남긴 사람 확인용 제안 사항입니다. 단순 운영 안내뿐 아니라, 프롬프트나 설정 문구처럼 사람이 검토할 수 있는 실질적 변경 초안도 함께 표시합니다. AI가 후속 작업을 이어서 하게 하고 싶다면 아래에 처리 지시를 적어 재작업 요청으로 보낼 수 있습니다.</p>
+    </div>
+  </div>
+  <p><strong>현재 제안 건수:</strong> {{ suggestion_tasks.total_count }}</p>
+</div>
+
+<div class="card">
+  <h3>에이전트 제안 사항</h3>
+  {% if suggestion_tasks.operator_suggestions %}
+  <table class="responsive-table">
+    <thead>
+      <tr>
+        <th>Subtask</th>
+        <th>Parent</th>
+        <th>분류</th>
+        <th>제목</th>
+        <th>내용</th>
+        <th>권장 액션</th>
+        <th>관련 경로</th>
+        <th>제안 초안</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in suggestion_tasks.operator_suggestions %}
+      <tr>
+        <td data-label="Subtask"><a href="/subtasks/{{ item.subtask_key }}">{{ item.subtask_key }}</a></td>
+        <td data-label="Parent"><a href="/parents/{{ item.parent_jira_key }}">{{ item.parent_jira_key }}</a></td>
+        <td data-label="분류">{{ item.category or "-" }}</td>
+        <td data-label="제목">{{ item.title }}</td>
+        <td data-label="내용">{{ item.details }}</td>
+        <td data-label="권장 액션">{{ item.suggested_action or "-" }}</td>
+        <td data-label="관련 경로">{% if item.related_path %}<code>{{ item.related_path }}</code>{% else %}-{% endif %}</td>
+        <td data-label="제안 초안">
+          {% if item.proposal_draft_path %}
+          <div class="stack compact">
+            <span><strong>{{ item.proposal_kind or "text_replacement" }}</strong></span>
+            {% if item.proposal_target_path %}<code>{{ item.proposal_target_path }}</code>{% endif %}
+            {% if item.proposal_description %}<span class="subtle">{{ item.proposal_description }}</span>{% endif %}
+            <a class="button-link" href="/files?path={{ item.proposal_draft_path|urlencode }}" target="_blank" rel="noreferrer">초안 보기</a>
+          </div>
+          {% else %}
+          -
+          {% endif %}
+        </td>
+        <td data-label="Action">
+          <div class="stack compact">
+            <form method="post" action="/actions/suggestions/{{ item.suggestion_id }}/respond" class="stack compact">
+              <textarea
+                name="response"
+                rows="4"
+                placeholder="예: 이 제안을 반영해 특정 파일을 삭제하고, 같은 PR에서 구조를 정리해주십시오."
+              ></textarea>
+              <button type="submit">AI 재작업 요청</button>
+            </form>
+            <form method="post" action="/actions/suggestions/{{ item.suggestion_id }}/acknowledge">
+              <button type="submit">확인 완료</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="subtle">현재 에이전트가 남긴 확인용 제안 사항이 없습니다.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,21 @@
+{
+  "providers": [
+    {
+      "key": "deepseek",
+      "name": "DeepSeek",
+      "provider_type": "openai_compatible",
+      "model": "deepseek-chat",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "base_url": "https://api.deepseek.com/v1",
+      "notes": "OpenAI-compatible API로 연결하는 DeepSeek 예시입니다."
+    },
+    {
+      "key": "local-llama",
+      "name": "Local Llama",
+      "provider_type": "local_cli",
+      "model": "llama3.2:3b",
+      "command": "ollama",
+      "notes": "Ollama 기반 로컬 모델 예시입니다."
+    }
+  ]
+}

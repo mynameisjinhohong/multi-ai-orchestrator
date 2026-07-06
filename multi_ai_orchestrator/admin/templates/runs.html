@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Run History{% endblock %}
+{% block content %}
+<section id="runs-panel" hx-get="/runs" hx-trigger="every 10s" hx-select="#runs-panel" hx-target="#runs-panel" hx-swap="outerHTML">
+  <div class="card">
+    <h2>Run History</h2>
+    <form method="post" action="/actions/pr-reviews/backfill">
+      <button type="submit">PR 자동 리뷰 백필 재실행</button>
+    </form>
+    <table>
+      <thead><tr><th>ID</th><th>Status</th><th>PID</th><th>Started</th><th>Finished</th><th>최근 단계</th><th>Summary</th><th>Logs</th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+          <tr>
+            <td><a href="/runs/{{ run.run_id }}">#{{ run.run_id }}</a></td>
+            <td>{{ run.status }}</td>
+            <td>{{ run.pid or "-" }}</td>
+            <td>{{ run.started_at | localtime }}</td>
+            <td>{{ run.finished_at | localtime or "-" }}</td>
+            <td>
+              {% if run.latest_stage %}
+              <strong>{{ run.latest_stage }}</strong>
+              <div class="subtle">{{ run.latest_message }}</div>
+              <div class="subtle">이벤트 {{ run.event_count }}건</div>
+              {% else %}
+              -
+              {% endif %}
+            </td>
+            <td><pre>{{ run.summary | tojson(indent=2) }}</pre></td>
+            <td>
+            {% if run.stdout_path %}<a href="/files?path={{ run.stdout_path | urlencode }}" target="_blank" rel="noreferrer">stdout</a>{% endif %}
+            {% if run.stderr_path %} / <a href="/files?path={{ run.stderr_path | urlencode }}" target="_blank" rel="noreferrer">stderr</a>{% endif %}
+            {% if run.event_log_path %} / <a href="/files?path={{ run.event_log_path | urlencode }}" target="_blank" rel="noreferrer">events</a>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Operator Actions</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Action</th><th>Target</th><th>Status</th><th>Actor</th><th>Details</th></tr></thead>
+      <tbody>
+        {% for action in actions %}
+        <tr>
+          <td>{{ action.created_at | localtime }}</td>
+          <td>{{ action.action }}</td>
+          <td>{{ action.target_type }} / {{ action.target_key }}</td>
+          <td>{{ action.status }}</td>
+          <td>{{ action.actor }}</td>
+          <td><pre>{{ action.details | tojson(indent=2) }}</pre></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

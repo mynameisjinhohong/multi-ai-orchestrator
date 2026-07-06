@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="grid two">
+  <div class="card">
+    <h2>Runtime Overrides</h2>
+    <form method="post" action="/actions/settings" class="settings-form">
+      <label>PLANNER_ENABLED
+        <select name="planner_enabled">
+          <option value="true" {% if settings.editable_values.PLANNER_ENABLED %}selected{% endif %}>true</option>
+          <option value="false" {% if not settings.editable_values.PLANNER_ENABLED %}selected{% endif %}>false</option>
+        </select>
+      </label>
+      <label>WORKER_ENABLED
+        <select name="worker_enabled">
+          <option value="true" {% if settings.editable_values.WORKER_ENABLED %}selected{% endif %}>true</option>
+          <option value="false" {% if not settings.editable_values.WORKER_ENABLED %}selected{% endif %}>false</option>
+        </select>
+      </label>
+      <label>MAX_SUBTASKS_PER_RUN<input type="number" min="0" name="max_subtasks_per_run" value="{{ settings.editable_values.MAX_SUBTASKS_PER_RUN }}"></label>
+      <p class="subtle">`0`으로 저장하면 한 번 실행할 때 현재 작업 가능한 서브태스크를 제한 없이 모두 처리합니다.</p>
+      <label>WORKER_PROVIDER_PRIORITY<input type="text" name="worker_provider_priority" value="{{ settings.editable_values.WORKER_PROVIDER_PRIORITY }}"></label>
+      <p class="subtle">일반 작업의 AI 후보 우선순위입니다. 사용량/capacity 제한 또는 cooldown일 때만 다음 후보로 넘어갑니다. 예: `claude,codex,gemini`</p>
+      <div class="settings-section">
+        <h3>Claude Worker</h3>
+        {% if settings.claude_effort_options is not defined or not settings.claude_effort_options %}
+        <div class="inline-warning">
+          Claude 설정 UI가 새 코드로 갱신되었지만, 현재 실행 중인 GUI 프로세스는 아직 이전 서비스 코드를 사용하고 있습니다. GUI를 재시작한 뒤 모델과 effort를 저장해 주세요.
+        </div>
+        {% else %}
+        <label>CLAUDE_MODEL
+          <select name="claude_model">
+            <option value="" {% if not settings.editable_values.CLAUDE_MODEL %}selected{% endif %}>Claude CLI 기본 모델</option>
+            {% for value, label in settings.claude_model_options %}
+            <option value="{{ value }}" {% if settings.editable_values.CLAUDE_MODEL == value %}selected{% endif %}>{{ label }} ({{ value }})</option>
+            {% endfor %}
+            {% if settings.editable_values.CLAUDE_MODEL and settings.editable_values.CLAUDE_MODEL not in settings.claude_model_option_values %}
+            <option value="{{ settings.editable_values.CLAUDE_MODEL }}" selected>Custom: {{ settings.editable_values.CLAUDE_MODEL }}</option>
+            {% endif %}
+          </select>
+        </label>
+        <label>CLAUDE_EFFORT
+          <select name="claude_effort">
+            {% for value, label in settings.claude_effort_options %}
+            <option value="{{ value }}" {% if settings.claude_effort == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <p class="subtle">저장 시 Claude 실행 인자는 `--model &lt;CLAUDE_MODEL&gt;`와 `--effort &lt;CLAUDE_EFFORT&gt;` 형태로 적용됩니다.</p>
+        {% endif %}
+      </div>
+      <label>AI_CAPACITY_RETRY_HOURS<input type="number" name="ai_capacity_retry_hours" value="{{ settings.editable_values.AI_CAPACITY_RETRY_HOURS }}"></label>
+      <label>STALE_RUNNING_RECOVERY_MINUTES<input type="number" name="stale_running_recovery_minutes" value="{{ settings.editable_values.STALE_RUNNING_RECOVERY_MINUTES }}"></label>
+      <div class="settings-section">
+        <h3>AI Office 비서 권한</h3>
+        <label>OFFICE_SECRETARY_AUTONOMY
+          <select name="office_secretary_autonomy">
+            {% for value, label in settings.office_secretary_autonomy_options %}
+            <option value="{{ value }}" {% if settings.editable_values.OFFICE_SECRETARY_AUTONOMY == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <div class="inline-warning">
+          `auto_apply`는 제가 만든 오케스트레이터 유지보수 패치가 검증을 통과하면 사람의 최종 승인 없이 원본 코드에 적용합니다.
+          개인 프로젝트나 실험용 오피스에서만 사용하고, 공유/운영 환경에서는 `draft`를 권장합니다.
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>AI Office 비서 두뇌</h3>
+        <label>OFFICE_SECRETARY_PROFILE
+          <select name="office_secretary_profile">
+            {% for value, label in settings.office_secretary_profile_options %}
+            <option value="{{ value }}" {% if settings.editable_values.OFFICE_SECRETARY_PROFILE == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <p class="subtle">
+          현재 적용값:
+          model=`{{ settings.office_secretary_effective_model or "Codex CLI 기본 모델" }}`,
+          reasoning=`{{ settings.office_secretary_effective_reasoning_effort }}`,
+          answer timeout=`{{ settings.office_secretary_effective_timeout_seconds }}s`,
+          manager timeout=`{{ settings.office_secretary_effective_manager_timeout_seconds }}s`
+        </p>
+        <label>OFFICE_SECRETARY_MODEL
+          <input type="text" name="office_secretary_model" value="{{ settings.editable_values.OFFICE_SECRETARY_MODEL }}" placeholder="비워두면 프로필 기본 모델 사용">
+        </label>
+        <label>OFFICE_SECRETARY_REASONING_EFFORT
+          <select name="office_secretary_reasoning_effort">
+            {% for value, label in settings.office_secretary_reasoning_effort_options %}
+            <option value="{{ value }}" {% if settings.editable_values.OFFICE_SECRETARY_REASONING_EFFORT == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>OFFICE_SECRETARY_TIMEOUT_SECONDS
+          <input type="number" min="30" name="office_secretary_timeout_seconds" value="{{ settings.editable_values.OFFICE_SECRETARY_TIMEOUT_SECONDS }}">
+        </label>
+        <label>OFFICE_SECRETARY_MANAGER_TIMEOUT_SECONDS
+          <input type="number" min="30" name="office_secretary_manager_timeout_seconds" value="{{ settings.editable_values.OFFICE_SECRETARY_MANAGER_TIMEOUT_SECONDS }}">
+        </label>
+        <p class="subtle">`custom` 프로필에서는 위 model/reasoning/timeout 값을 그대로 사용합니다. 다른 프로필에서는 model만 override로 사용할 수 있고 reasoning/timeout은 프로필 기본값을 따릅니다.</p>
+      </div>
+      <label>CODEX_SERVICE_TIER
+        <select name="codex_service_tier">
+          {% for value, label in settings.codex_service_tier_options %}
+          <option value="{{ value }}" {% if settings.editable_values.CODEX_SERVICE_TIER == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <p class="subtle">현재 Codex CLI는 `fast` 또는 `flex`만 허용합니다. 과거 `default` 값은 `fast`로 보정됩니다.</p>
+      <label>CODEX_EXEC_TIMEOUT_SECONDS<input type="number" name="codex_exec_timeout_seconds" value="{{ settings.editable_values.CODEX_EXEC_TIMEOUT_SECONDS }}"></label>
+      <label>CODEX_IMAGE_EXEC_TIMEOUT_SECONDS<input type="number" name="codex_image_exec_timeout_seconds" value="{{ settings.editable_values.CODEX_IMAGE_EXEC_TIMEOUT_SECONDS }}"></label>
+      <label>GEMINI_CLI_TIMEOUT_SECONDS<input type="number" name="gemini_cli_timeout_seconds" value="{{ settings.editable_values.GEMINI_CLI_TIMEOUT_SECONDS }}"></label>
+      <label>GEMINI_PR_REVIEW_TIMEOUT_SECONDS<input type="number" name="gemini_pr_review_timeout_seconds" value="{{ settings.editable_values.GEMINI_PR_REVIEW_TIMEOUT_SECONDS }}"></label>
+      <label>JIRA_PARENT_JQL<textarea name="jira_parent_jql" rows="5">{{ settings.editable_values.JIRA_PARENT_JQL }}</textarea></label>
+      <p class="subtle">부모 티켓을 고르는 Jira 검색 조건입니다. dependency 게이트는 이 결과 안에서 선행 이슈 완료 여부를 다시 확인합니다.</p>
+      <label>표시 시간대
+        <select name="display_timezone">
+          {% for option in settings.display_timezone_options %}
+          <option value="{{ option.value }}" {% if settings.display_timezone == option.value %}selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Runtime overrides 저장</button>
+    </form>
+    <p class="subtle">현재 표시 시간대: {{ settings.display_timezone_label }}</p>
+    <p class="subtle">저장 위치: {{ settings.runtime_override_path }}</p>
+  </div>
+
+  <div class="card">
+    <h2>Secrets (masked)</h2>
+    <ul class="plain-list">
+      {% for key, value in settings.secrets.items() %}
+      <li>{{ key }}: {{ value or "-" }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+<div class="card">
+  <h2>launchd</h2>
+  <p><strong>Label:</strong> {{ settings.launchd.label }}</p>
+  <p><strong>Plist:</strong> {{ settings.launchd.plist_path }}</p>
+  <p><strong>Template:</strong> {{ settings.launchd.template_path }}</p>
+  <p><strong>Loaded:</strong> {{ settings.launchd.loaded }}</p>
+  <p><strong>Enabled:</strong> {{ settings.launchd.enabled }}</p>
+  <p><strong>Interval:</strong> {{ settings.launchd.interval_minutes }} minutes</p>
+  <pre>{{ settings.launchd.details }}</pre>
+  {% if settings.launchd.supported %}
+  <div class="button-row">
+    <form method="post" action="/actions/launchd/schedule" class="inline-form">
+      <label class="inline-field">간격(분)
+        <input type="number" name="interval_minutes" min="5" max="1440" value="{{ settings.launchd.interval_minutes }}">
+      </label>
+      <button type="submit">start/update</button>
+    </form>
+    <form method="post" action="/actions/launchd/enable"><button type="submit">enable</button></form>
+    <form method="post" action="/actions/launchd/disable"><button type="submit">disable</button></form>
+    <form method="post" action="/actions/launchd/kickstart"><button type="submit">kickstart</button></form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

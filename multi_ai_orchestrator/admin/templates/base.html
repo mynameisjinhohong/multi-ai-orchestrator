@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Multi AI Orchestrator Console{% endblock %}</title>
+    <link rel="stylesheet" href="{{ static_css_url }}">
+    <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+    {% block head_extra %}{% endblock %}
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1><a href="/dashboard">Multi AI Orchestrator Console</a></h1>
+        <p class="subtle">보조 관리 콘솔 · 표시 시간대: {{ display_timezone_label }}</p>
+      </div>
+      <nav class="nav">
+        <a href="/">AI Office</a>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/planning">Planning Board</a>
+        <a href="/parents">Parents</a>
+        <a href="/requests">Request Task List</a>
+        <a href="/subtasks">Subtasks</a>
+        <a href="/runs">Run History</a>
+        <a href="/settings">Settings</a>
+      </nav>
+    </header>
+    <main class="page">
+      {% if notice %}
+      <div class="flash flash-success">{{ notice }}</div>
+      {% endif %}
+      {% if error %}
+      <div class="flash flash-error">{{ error }}</div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+    {% block scripts %}{% endblock %}
+  </body>
+</html>

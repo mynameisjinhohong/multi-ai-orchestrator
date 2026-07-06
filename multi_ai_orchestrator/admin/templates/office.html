@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI Office · Multi AI Orchestrator</title>
+    <link rel="stylesheet" href="{{ static_office_css_url }}">
+  </head>
+  <body>
+    <div class="office-shell">
+      <header class="office-header">
+        <div>
+          <p class="eyebrow">Multi AI Orchestrator</p>
+          <h1>AI Office Town</h1>
+          <p class="office-subtitle">픽셀 직원들이 출근하고, 서류가 책상에 쌓이면 제가 옆에서 운영을 돕는 오케스트레이션 타운입니다.</p>
+        </div>
+        <nav class="office-nav" aria-label="Office navigation">
+          <a href="/dashboard">관리 콘솔</a>
+          <a href="/planning" id="office-planning-tab" class="office-nav-button">Planning Room</a>
+          <a href="/requests">Request Task List</a>
+          <a href="/settings">Settings</a>
+          <button type="button" id="office-guide-tab" class="office-nav-button">Guide</button>
+          <button type="button" id="office-restart-button" class="office-nav-button office-restart-button">GUI 재시작</button>
+        </nav>
+      </header>
+
+      {% if notice %}
+      <div class="office-flash office-flash-success">{{ notice }}</div>
+      {% endif %}
+      {% if error %}
+      <div class="office-flash office-flash-error">{{ error }}</div>
+      {% endif %}
+
+      <main class="office-layout">
+        <section class="office-stage-card" aria-label="AI Office visualization">
+          <div class="stage-topline">
+            <div>
+              <h2>2D 운영실</h2>
+              <p id="office-generated-at">상태를 불러오는 중입니다. 책상 위 서류, 비서, 직원 책상, 서버랙을 클릭해 운영합니다.</p>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="office-canvas" width="1100" height="680" aria-label="AI Office canvas"></canvas>
+            <div id="office-hover-hint" class="office-hover-hint" hidden></div>
+            <section id="office-interaction-panel" class="office-interaction-panel" hidden aria-live="polite">
+              <div class="interaction-head">
+                <div>
+                  <p id="interaction-kicker" class="interaction-kicker">AI Office</p>
+                  <h2 id="interaction-title">선택한 대상</h2>
+                </div>
+                <button type="button" id="interaction-close" aria-label="창 닫기">닫기</button>
+              </div>
+              <div id="interaction-content" class="interaction-content"></div>
+            </section>
+            <div class="canvas-fallback">
+              <strong>Canvas 화면이 보이지 않으면</strong>
+              <a href="/dashboard">관리 콘솔</a>에서 동일한 상태를 확인할 수 있습니다.
+            </div>
+          </div>
+          <div id="secretary-dock" class="secretary-dock" hidden>
+            <div class="secretary-control-bar">
+              <label>
+                <span>비서 권한</span>
+                <select id="secretary-autonomy-select" aria-label="비서 권한">
+                  <option value="proposal">제안만</option>
+                  <option value="draft">초안 자동 생성</option>
+                  <option value="auto_apply">자동 적용</option>
+                </select>
+              </label>
+              <label>
+                <span>비서 모델</span>
+                <select id="secretary-profile-select" aria-label="비서 모델 프로필">
+                  <option value="fast">빠른 응답</option>
+                  <option value="balanced">균형</option>
+                  <option value="advanced">고급 파트너</option>
+                  <option value="custom">사용자 지정</option>
+                </select>
+              </label>
+              <div class="secretary-control-notes">
+                <span id="secretary-autonomy-note" class="secretary-autonomy-note">현재 권한을 불러오는 중입니다.</span>
+                <span id="secretary-profile-note" class="secretary-profile-note">현재 모델 프로필을 불러오는 중입니다.</span>
+              </div>
+            </div>
+            <div class="secretary-session-bar">
+              <span id="secretary-session-note">대화 세션은 이 브라우저에 유지됩니다.</span>
+              <button type="button" id="secretary-reset" class="secondary">대화 초기화</button>
+            </div>
+            <div class="secretary-log" id="secretary-log" aria-live="polite"></div>
+            <form id="secretary-form" class="secretary-form">
+              <textarea
+                id="secretary-input"
+                name="message"
+                rows="1"
+                wrap="soft"
+                placeholder="예: TASK-34 재작업 시켜줘&#10;Shift+Enter로 줄바꿈, Enter로 전달"
+                autocomplete="off"
+              ></textarea>
+              <button type="submit">전달</button>
+            </form>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script id="office-bootstrap" type="application/json">{{ office_state | tojson }}</script>
+    <script src="{{ static_office_js_url }}" defer></script>
+  </body>
+</html>
