@@ -2,15 +2,15 @@
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <section id="dashboard-panel" hx-get="/dashboard" hx-trigger="every 10s" hx-select="#dashboard-panel" hx-target="#dashboard-panel" hx-swap="outerHTML">
-  {% if dashboard.launchd.supported %}
-    {% if dashboard.launchd.loaded and dashboard.launchd.enabled %}
+  {% if dashboard.scheduler.supported %}
+    {% if dashboard.scheduler.loaded and dashboard.scheduler.enabled %}
       {% set autorun_label = "실행 중" %}
       {% set autorun_class = "status-ok" %}
-      {% set autorun_detail = dashboard.launchd.interval_minutes ~ "분 간격으로 자동 실행 중" %}
-    {% elif dashboard.launchd.enabled %}
-      {% set autorun_label = "활성화됨 (현재 미로드)" %}
+      {% set autorun_detail = dashboard.scheduler.interval_minutes ~ "분 간격으로 GUI가 켜져 있는 동안 자동 실행 중" %}
+    {% elif dashboard.scheduler.enabled %}
+      {% set autorun_label = "활성화됨 (GUI 대기)" %}
       {% set autorun_class = "status-warn" %}
-      {% set autorun_detail = "설정은 저장되었지만 현재 launchd에 로드되지 않았습니다." %}
+      {% set autorun_detail = "설정은 저장되었지만 GUI 프로세스가 실행될 때만 작동합니다." %}
     {% else %}
       {% set autorun_label = "중지됨" %}
       {% set autorun_class = "status-muted" %}
@@ -25,8 +25,8 @@
   <div class="card autorun-banner">
     <div class="section-head autorun-head">
       <div>
-        <h2>자동 실행 상태</h2>
-        <p class="subtle">오케스트레이터의 정기 실행 스케줄이 현재 켜져 있는지 바로 확인합니다.</p>
+        <h2>GUI 종속 자동 실행 상태</h2>
+        <p class="subtle">오케스트레이터의 정기 실행은 이 GUI 프로세스가 살아 있을 때만 작동합니다.</p>
       </div>
       <span class="status-pill autorun-pill {{ autorun_class }}">{{ autorun_label }}</span>
     </div>
@@ -38,8 +38,8 @@
       <div>
         <span class="autorun-label">간격</span>
         <strong>
-          {% if dashboard.launchd.supported %}
-          {{ dashboard.launchd.interval_minutes }}분
+          {% if dashboard.scheduler.supported %}
+          {{ dashboard.scheduler.interval_minutes }}분
           {% else %}
           -
           {% endif %}
@@ -48,8 +48,8 @@
       <div>
         <span class="autorun-label">다음 자동 실행</span>
         <strong>
-          {% if dashboard.launchd.next_run_at %}
-          {{ dashboard.launchd.next_run_at | localtime }}
+          {% if dashboard.scheduler.next_run_at %}
+          {{ dashboard.scheduler.next_run_at | localtime }}
           {% else %}
           -
           {% endif %}
@@ -66,7 +66,7 @@
         </strong>
       </div>
     </div>
-    <p class="subtle autorun-note">추정 기준: {{ dashboard.launchd.next_run_basis }}</p>
+    <p class="subtle autorun-note">기준: {{ dashboard.scheduler.next_run_basis }}</p>
   </div>
 
   <div class="hero">
@@ -86,32 +86,32 @@
       <div class="scheduler-panel">
         <div class="section-head">
           <div>
-            <h3>자동 실행 스케줄</h3>
+            <h3>GUI scheduler</h3>
             <p class="subtle">
               현재 상태:
-              {% if dashboard.launchd.supported %}
+              {% if dashboard.scheduler.supported %}
                 {{ autorun_label }}
-                / {{ dashboard.launchd.interval_minutes }}분 간격
+                / {{ dashboard.scheduler.interval_minutes }}분 간격
               {% else %}
-                macOS에서만 지원
+                지원 안 됨
               {% endif %}
             </p>
           </div>
         </div>
-        {% if dashboard.launchd.supported %}
+        {% if dashboard.scheduler.supported %}
         <div class="button-row scheduler-actions">
-          <form method="post" action="/actions/launchd/schedule" class="inline-form">
+          <form method="post" action="/actions/scheduler/schedule" class="inline-form">
             <label class="inline-field">
               간격(분)
-              <input type="number" name="interval_minutes" min="5" max="1440" value="{{ dashboard.launchd.interval_minutes }}">
+              <input type="number" name="interval_minutes" min="5" max="1440" value="{{ dashboard.scheduler.interval_minutes }}">
             </label>
-            <button type="submit" title="입력한 간격으로 launchd 자동 실행을 시작하거나 갱신합니다.">자동 실행 시작/갱신</button>
+            <button type="submit" title="입력한 간격으로 GUI 내부 자동 실행을 시작하거나 갱신합니다.">자동 실행 시작/갱신</button>
           </form>
-          <form method="post" action="/actions/launchd/disable" class="inline-form">
+          <form method="post" action="/actions/scheduler/disable" class="inline-form">
             <button type="submit" title="자동 실행 스케줄을 중지합니다.">자동 실행 중지</button>
           </form>
         </div>
-        <p class="subtle">분 단위 간격으로 `run-once`를 자동 실행합니다. 시작/갱신을 누르면 launchd 설정을 다시 써서 곧바로 반영합니다.</p>
+        <p class="subtle">분 단위 간격으로 `run-once`를 자동 실행합니다. 이 GUI를 종료하면 scheduler도 함께 멈춥니다.</p>
         {% endif %}
       </div>
       <div class="button-row quick-actions">

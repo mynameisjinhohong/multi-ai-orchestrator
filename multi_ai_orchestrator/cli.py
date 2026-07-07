@@ -19,7 +19,7 @@ from .state import StateStore
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Jira-driven Codex-managed Claude orchestrator")
+    parser = argparse.ArgumentParser(description="Local AI Office for multi-agent orchestration")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("init-db", help="Create runtime directories and initialize the SQLite state DB")

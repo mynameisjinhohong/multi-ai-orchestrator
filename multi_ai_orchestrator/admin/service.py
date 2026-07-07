@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import platform
-import plistlib
 import re
 import shutil
 import difflib
@@ -217,10 +215,11 @@ MAINTENANCE_COPY_EXCLUDED_NAMES = {
 MAINTENANCE_COPY_EXCLUDED_SUFFIXES = (".pyc", ".pyo")
 SENSITIVE_OUTPUT_SATISFIED_SUGGESTION_CATEGORIES = frozenset({"manual_input", "private_context"})
 
-LAUNCHD_INTERVAL_OVERRIDE_KEY = "LAUNCHD_START_INTERVAL_MINUTES"
-DEFAULT_LAUNCHD_INTERVAL_MINUTES = 60
-MIN_LAUNCHD_INTERVAL_MINUTES = 5
-MAX_LAUNCHD_INTERVAL_MINUTES = 24 * 60
+GUI_SCHEDULER_ENABLED_OVERRIDE_KEY = "GUI_SCHEDULER_ENABLED"
+GUI_SCHEDULER_INTERVAL_OVERRIDE_KEY = "GUI_SCHEDULER_INTERVAL_MINUTES"
+DEFAULT_GUI_SCHEDULER_INTERVAL_MINUTES = 60
+MIN_GUI_SCHEDULER_INTERVAL_MINUTES = 5
+MAX_GUI_SCHEDULER_INTERVAL_MINUTES = 24 * 60
 
 
 @dataclass
@@ -252,157 +251,11 @@ class HandoffChatSession:
     thread: Optional[threading.Thread] = None
 
 
-class LaunchdManager:
-    def __init__(self, config: AppConfig) -> None:
-        self.config = config
-        self.template_path = config.app_root / "launchd" / "com.example.multi-ai-orchestrator.plist"
-        self.generated_dir = config.runtime_dir / "launchd"
-        self.plist_path = self.generated_dir / self.template_path.name
-        self.bootstrap_script_path = config.app_root / "run_orchestrator_once.py"
-        self.label = self.template_path.stem
-
-    def status(self) -> Dict[str, Any]:
-        interval_minutes = self.desired_interval_minutes()
-        if platform.system() != "Darwin":
-            return {
-                "supported": False,
-                "label": self.label,
-                "plist_path": str(self.plist_path),
-                "template_path": str(self.template_path),
-                "interval_minutes": interval_minutes,
-                "interval_seconds": interval_minutes * 60,
-                "loaded": False,
-                "enabled": False,
-                "details": "launchd는 macOS에서만 지원됩니다.",
-            }
-        domain = self._domain()
-        loaded_result = self._run_launchctl(["print", f"{domain}/{self.label}"], check=False)
-        disabled_result = self._run_launchctl(["print-disabled", domain], check=False)
-        loaded = loaded_result.returncode == 0
-        enabled = True
-        disabled_text = f"{disabled_result.stdout}\n{disabled_result.stderr}"
-        marker = f'"{self.label}" => true'
-        if marker in disabled_text:
-            enabled = False
-        return {
-            "supported": True,
-            "label": self.label,
-            "plist_path": str(self.plist_path),
-            "template_path": str(self.template_path),
-            "interval_minutes": interval_minutes,
-            "interval_seconds": interval_minutes * 60,
-            "loaded": loaded,
-            "enabled": enabled,
-            "details": loaded_result.stdout.strip() or loaded_result.stderr.strip(),
-        }
-
-    def enable(self, interval_minutes: Optional[int] = None) -> Dict[str, Any]:
-        self._ensure_supported()
-        if interval_minutes is None:
-            interval_minutes = self.desired_interval_minutes()
-        self.set_interval_minutes(interval_minutes)
-        self._write_plist(interval_minutes)
-        domain = self._domain()
-        self._run_launchctl(["enable", f"{domain}/{self.label}"], check=False)
-        self._run_launchctl(["bootout", f"{domain}/{self.label}"], check=False)
-        result = self._run_launchctl(["bootstrap", domain, str(self.plist_path)], check=False)
-        stderr = result.stderr.strip().lower()
-        if result.returncode != 0 and "service already loaded" not in stderr and "in progress" not in stderr:
-            raise CommandError(result.stderr.strip() or "launchctl bootstrap failed")
-        return self.status()
-
-    def disable(self) -> Dict[str, Any]:
-        self._ensure_supported()
-        domain = self._domain()
-        self._run_launchctl(["bootout", f"{domain}/{self.label}"], check=False)
-        self._run_launchctl(["disable", f"{domain}/{self.label}"], check=False)
-        return self.status()
-
-    def kickstart(self) -> Dict[str, Any]:
-        self._ensure_supported()
-        interval_minutes = self.desired_interval_minutes()
-        self._write_plist(interval_minutes)
-        domain = self._domain()
-        self._run_launchctl(["kickstart", "-k", f"{domain}/{self.label}"])
-        return self.status()
-
-    def desired_interval_minutes(self) -> int:
-        overrides = _load_runtime_overrides(self.config.runtime_override_path)
-        value = overrides.get(LAUNCHD_INTERVAL_OVERRIDE_KEY, DEFAULT_LAUNCHD_INTERVAL_MINUTES)
-        try:
-            minutes = int(value)
-        except (TypeError, ValueError):
-            minutes = DEFAULT_LAUNCHD_INTERVAL_MINUTES
-        return max(MIN_LAUNCHD_INTERVAL_MINUTES, min(MAX_LAUNCHD_INTERVAL_MINUTES, minutes))
-
-    def set_interval_minutes(self, interval_minutes: int) -> int:
-        validated = self._validate_interval_minutes(interval_minutes)
-        self.generated_dir.mkdir(parents=True, exist_ok=True)
-        overrides = _load_runtime_overrides(self.config.runtime_override_path)
-        overrides[LAUNCHD_INTERVAL_OVERRIDE_KEY] = validated
-        self.config.runtime_override_path.parent.mkdir(parents=True, exist_ok=True)
-        self.config.runtime_override_path.write_text(
-            json.dumps(overrides, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        return validated
-
-    def _write_plist(self, interval_minutes: int) -> None:
-        validated = self._validate_interval_minutes(interval_minutes)
-        self.generated_dir.mkdir(parents=True, exist_ok=True)
-        launchd_path = build_execution_env().get("PATH", "")
-        payload = {
-            "Label": self.label,
-            "ProgramArguments": [
-                sys.executable,
-                str(self.bootstrap_script_path),
-            ],
-            "WorkingDirectory": str(self.config.app_root),
-            "EnvironmentVariables": {
-                "PYTHONPATH": str(self.config.app_root),
-                "ORCHESTRATOR_RUN_SOURCE": "launchd",
-                "PATH": launchd_path,
-            },
-            "StartInterval": validated * 60,
-            "RunAtLoad": True,
-            "StandardOutPath": str(self.config.app_root / "var" / "launchd.stdout.log"),
-            "StandardErrorPath": str(self.config.app_root / "var" / "launchd.stderr.log"),
-        }
-        with self.plist_path.open("wb") as fh:
-            plistlib.dump(payload, fh, fmt=plistlib.FMT_XML, sort_keys=True)
-
-    def _validate_interval_minutes(self, interval_minutes: int) -> int:
-        if interval_minutes < MIN_LAUNCHD_INTERVAL_MINUTES or interval_minutes > MAX_LAUNCHD_INTERVAL_MINUTES:
-            raise CommandError(
-                f"자동 실행 간격은 {MIN_LAUNCHD_INTERVAL_MINUTES}분 이상 {MAX_LAUNCHD_INTERVAL_MINUTES}분 이하로 설정해주십시오."
-            )
-        return interval_minutes
-
-    def _domain(self) -> str:
-        return f"gui/{os.getuid()}"
-
-    def _ensure_supported(self) -> None:
-        if platform.system() != "Darwin":
-            raise CommandError("launchd actions are only supported on macOS")
-
-    def _run_launchctl(self, args: List[str], check: bool = True) -> subprocess.CompletedProcess:
-        result = subprocess.run(
-            ["launchctl", *args],
-            cwd=str(self.config.app_root),
-            capture_output=True,
-            text=True,
-        )
-        if check and result.returncode != 0:
-            raise CommandError(result.stderr.strip() or result.stdout.strip() or f"launchctl {' '.join(args)} failed")
-        return result
-
-
 class AdminService:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.state = StateStore(config.state_db_path)
         self.orchestrator = Orchestrator(config)
-        self.launchd = LaunchdManager(config)
         self.gui_runs_dir = config.runtime_dir / "gui-runs"
         self.event_logs_dir = config.event_log_dir
         self.preview_dir = config.runtime_dir / "previews"
@@ -424,6 +277,15 @@ class AdminService:
         self._office_secretary_session_lock = threading.Lock()
         self._external_sync_lock = threading.Lock()
         self._last_external_sync_at = 0.0
+        self._gui_scheduler_runtime_lock = threading.Lock()
+        self._gui_scheduler_runtime_status: Dict[str, Any] = {
+            "running": False,
+            "next_run_at": "",
+            "last_started_run_id": 0,
+            "last_error": "",
+        }
+        self._gui_run_process_lock = threading.Lock()
+        self._gui_run_processes: Dict[int, subprocess.Popen] = {}
 
     def dashboard_snapshot(self) -> DashboardSnapshot:
         self._sync_merged_pull_request_state()
@@ -462,7 +324,7 @@ class AdminService:
         if timeline_run is not None:
             timeline_title = f"run #{timeline_run.run_id} 타임라인"
             timeline_events = self._timeline_entries_for_run(timeline_run, limit=14)
-        launchd_status = self._launchd_dashboard_status()
+        scheduler_status = self.gui_scheduler_status()
         deferred_ticket_count = sum(1 for row in tickets if str(row["deferred_until"] or "").strip())
         deferred_subtask_count = sum(1 for row in subtasks if str(row["deferred_until"] or "").strip())
         stale_running_count = len(self._stale_running_rows(subtasks))
@@ -503,7 +365,7 @@ class AdminService:
             request_pr_reviews=request_pr_reviews,
             request_parent_attention=request_parent_attention,
             request_manual_attention=request_manual_attention,
-            launchd=launchd_status,
+            scheduler=scheduler_status,
             provider_cooldowns=provider_cooldowns,
             parent_phase_counts=self._counts_for_rows(tickets, "phase"),
             subtask_status_counts=self._counts_for_rows(subtasks, "status"),
@@ -584,7 +446,7 @@ class AdminService:
                 "active": dashboard.active_run.to_dict() if dashboard.active_run else None,
                 "latest": dashboard.latest_run.to_dict() if dashboard.latest_run else None,
             },
-            "launchd": dashboard.launchd,
+            "scheduler": dashboard.scheduler,
             "employees": employees,
             "roles": roles,
             "secretary": {
@@ -3328,7 +3190,7 @@ class AdminService:
             "generated_at": state.get("generated_at", ""),
             "metrics": state.get("metrics", {}),
             "run": state.get("run", {}),
-            "launchd": state.get("launchd", {}),
+            "scheduler": state.get("scheduler", {}),
             "roles": state.get("roles", []),
             "employees": [
                 {
@@ -6932,7 +6794,7 @@ print("{marker}" + json.dumps(report, ensure_ascii=False, sort_keys=True))
             "editable_values": editable,
             "secrets": secrets,
             "runtime_override_path": str(self.config.runtime_override_path),
-            "launchd": self.launchd.status(),
+            "scheduler": self.gui_scheduler_status(),
             "display_timezone": self.display_timezone_name(),
             "display_timezone_label": self.display_timezone_label(),
             "display_timezone_options": self.display_timezone_options(),
@@ -6989,6 +6851,8 @@ print("{marker}" + json.dumps(report, ensure_ascii=False, sort_keys=True))
             created_by=actor,
             event_log_path=str(event_log_path),
         )
+        with self._gui_run_process_lock:
+            self._gui_run_processes[run_id] = process
         self._log_action("start_run_once", "orchestrator", str(run_id), "started", actor, {"pid": process.pid})
         thread = threading.Thread(
             target=self._wait_for_run_completion,
@@ -7100,35 +6964,133 @@ print("{marker}" + json.dumps(report, ensure_ascii=False, sort_keys=True))
         self._log_action("update_runtime_overrides", "config", str(self.config.runtime_override_path), "success", actor, updated)
         return updated
 
-    def launchd_status(self) -> Dict[str, Any]:
-        return self._launchd_dashboard_status()
+    def gui_scheduler_enabled(self) -> bool:
+        overrides = _load_runtime_overrides(self.config.runtime_override_path)
+        raw = overrides.get(GUI_SCHEDULER_ENABLED_OVERRIDE_KEY, os.getenv(GUI_SCHEDULER_ENABLED_OVERRIDE_KEY, False))
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).strip().lower() in {"1", "true", "yes", "on", "enabled"}
 
-    def launchd_enable(self, actor: str = "gui") -> Dict[str, Any]:
-        result = self.launchd.enable()
-        self._log_action("launchd_enable", "launchd", self.launchd.label, "success", actor, result)
-        return result
+    def gui_scheduler_interval_minutes(self) -> int:
+        overrides = _load_runtime_overrides(self.config.runtime_override_path)
+        value = overrides.get(
+            GUI_SCHEDULER_INTERVAL_OVERRIDE_KEY,
+            os.getenv(GUI_SCHEDULER_INTERVAL_OVERRIDE_KEY, DEFAULT_GUI_SCHEDULER_INTERVAL_MINUTES),
+        )
+        try:
+            minutes = int(value)
+        except (TypeError, ValueError):
+            minutes = DEFAULT_GUI_SCHEDULER_INTERVAL_MINUTES
+        return max(MIN_GUI_SCHEDULER_INTERVAL_MINUTES, min(MAX_GUI_SCHEDULER_INTERVAL_MINUTES, minutes))
 
-    def launchd_schedule(self, interval_minutes: int, actor: str = "gui") -> Dict[str, Any]:
-        result = self.launchd.enable(interval_minutes=interval_minutes)
+    def set_gui_scheduler_runtime_status(self, **updates: Any) -> Dict[str, Any]:
+        with self._gui_scheduler_runtime_lock:
+            self._gui_scheduler_runtime_status.update(updates)
+            return dict(self._gui_scheduler_runtime_status)
+
+    def gui_scheduler_status(self) -> Dict[str, Any]:
+        enabled = self.gui_scheduler_enabled()
+        interval_minutes = self.gui_scheduler_interval_minutes()
+        with self._gui_scheduler_runtime_lock:
+            runtime = dict(self._gui_scheduler_runtime_status)
+        running = bool(runtime.get("running"))
+        next_run_at = str(runtime.get("next_run_at") or "") if enabled and running else ""
+        if enabled and running:
+            details = "GUI 프로세스가 살아 있는 동안만 run-once를 주기 실행합니다."
+            next_run_basis = "GUI scheduler 런타임 상태 기준"
+        elif enabled:
+            details = "자동 실행은 켜져 있지만 GUI 프로세스가 떠 있을 때만 작동합니다."
+            next_run_basis = "GUI가 실행되면 scheduler가 다시 계산합니다."
+        else:
+            details = "자동 실행 스케줄이 꺼져 있습니다. 필요할 때 GUI에서 시작할 수 있습니다."
+            next_run_basis = "자동 실행이 꺼져 있습니다."
+        return {
+            "supported": True,
+            "mode": "gui",
+            "label": "GUI-owned scheduler",
+            "loaded": running,
+            "enabled": enabled,
+            "interval_minutes": interval_minutes,
+            "interval_seconds": interval_minutes * 60,
+            "next_run_at": next_run_at,
+            "next_run_basis": next_run_basis,
+            "details": details,
+            "last_started_run_id": int(runtime.get("last_started_run_id") or 0),
+            "last_error": str(runtime.get("last_error") or ""),
+        }
+
+    def gui_scheduler_schedule(self, interval_minutes: int, actor: str = "gui") -> Dict[str, Any]:
+        validated = self._validate_gui_scheduler_interval_minutes(interval_minutes)
+        overrides = _load_runtime_overrides(self.config.runtime_override_path)
+        overrides[GUI_SCHEDULER_INTERVAL_OVERRIDE_KEY] = validated
+        overrides[GUI_SCHEDULER_ENABLED_OVERRIDE_KEY] = True
+        self._write_runtime_overrides(overrides)
+        result = self.gui_scheduler_status()
         self._log_action(
-            "launchd_schedule",
-            "launchd",
-            self.launchd.label,
+            "gui_scheduler_schedule",
+            "scheduler",
+            "gui",
             "success",
             actor,
-            {"interval_minutes": result.get("interval_minutes"), "status": result},
+            {"interval_minutes": validated, "status": result},
         )
         return result
 
-    def launchd_disable(self, actor: str = "gui") -> Dict[str, Any]:
-        result = self.launchd.disable()
-        self._log_action("launchd_disable", "launchd", self.launchd.label, "success", actor, result)
+    def gui_scheduler_disable(self, actor: str = "gui") -> Dict[str, Any]:
+        overrides = _load_runtime_overrides(self.config.runtime_override_path)
+        overrides[GUI_SCHEDULER_ENABLED_OVERRIDE_KEY] = False
+        self._write_runtime_overrides(overrides)
+        self.set_gui_scheduler_runtime_status(next_run_at="")
+        result = self.gui_scheduler_status()
+        self._log_action("gui_scheduler_disable", "scheduler", "gui", "success", actor, result)
         return result
 
-    def launchd_kickstart(self, actor: str = "gui") -> Dict[str, Any]:
-        result = self.launchd.kickstart()
-        self._log_action("launchd_kickstart", "launchd", self.launchd.label, "success", actor, result)
+    def gui_scheduler_kickstart(self, actor: str = "gui") -> Dict[str, Any]:
+        run = self.start_run_once(actor=actor)
+        result = self.gui_scheduler_status()
+        result["started_run_id"] = run.run_id
+        self._log_action("gui_scheduler_kickstart", "scheduler", "gui", "success", actor, result)
         return result
+
+    def stop_gui_owned_runs(self, actor: str = "gui-shutdown") -> int:
+        with self._gui_run_process_lock:
+            processes = list(self._gui_run_processes.items())
+            self._gui_run_processes.clear()
+        stopped = 0
+        for run_id, process in processes:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+                stopped += 1
+            current = self.state.get_orchestrator_run(run_id)
+            if current is not None and str(current["status"] or "") == "running":
+                self.state.finish_orchestrator_run(
+                    run_id,
+                    status="stopped",
+                    summary=None,
+                    error="GUI process stopped before this GUI-owned run completed.",
+                )
+        if stopped:
+            self._log_action("stop_gui_owned_runs", "scheduler", "gui", "success", actor, {"stopped": stopped})
+        return stopped
+
+    def _validate_gui_scheduler_interval_minutes(self, interval_minutes: int) -> int:
+        if interval_minutes < MIN_GUI_SCHEDULER_INTERVAL_MINUTES or interval_minutes > MAX_GUI_SCHEDULER_INTERVAL_MINUTES:
+            raise CommandError(
+                f"자동 실행 간격은 {MIN_GUI_SCHEDULER_INTERVAL_MINUTES}분 이상 {MAX_GUI_SCHEDULER_INTERVAL_MINUTES}분 이하로 설정해주십시오."
+            )
+        return interval_minutes
+
+    def _write_runtime_overrides(self, overrides: Dict[str, Any]) -> None:
+        self.config.runtime_override_path.parent.mkdir(parents=True, exist_ok=True)
+        self.config.runtime_override_path.write_text(
+            json.dumps(overrides, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
     def start_subtask_preview(self, jira_key: str, actor: str = "gui") -> Dict[str, Any]:
         self._sync_preview_sessions()
@@ -7410,53 +7372,6 @@ print("{marker}" + json.dumps(report, ensure_ascii=False, sort_keys=True))
             if self._preview_session_is_stale(row):
                 self.state.update_preview_session_status(subtask_key, "failed", PREVIEW_STARTING_TIMEOUT_MESSAGE)
 
-    def _launchd_dashboard_status(self) -> Dict[str, Any]:
-        status = dict(self.launchd.status())
-        next_run_at, next_run_basis = self._estimate_next_launchd_run(status)
-        status["next_run_at"] = next_run_at
-        status["next_run_basis"] = next_run_basis
-        return status
-
-    def _estimate_next_launchd_run(self, status: Dict[str, Any]) -> tuple[str, str]:
-        if not status.get("supported"):
-            return "", "macOS에서만 지원"
-        if not status.get("enabled"):
-            return "", "자동 실행이 꺼져 있습니다."
-        interval_minutes = int(status.get("interval_minutes") or 0)
-        if interval_minutes <= 0:
-            return "", "간격 정보 없음"
-        anchor = self._launchd_anchor_utc()
-        if anchor is None:
-            anchor = self._utcnow()
-            basis = "현재 시각 기준 추정"
-        else:
-            basis = "마지막 스케줄 적용 시각 기준 추정"
-        interval = timedelta(minutes=interval_minutes)
-        now = self._utcnow()
-        if anchor > now:
-            next_run = anchor
-        else:
-            elapsed = now - anchor
-            steps = int(elapsed.total_seconds() // interval.total_seconds()) + 1
-            next_run = anchor + (interval * steps)
-        return next_run.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), basis
-
-    def _launchd_anchor_utc(self) -> Optional[datetime]:
-        for row in self.state.list_operator_actions(limit=200):
-            if str(row["status"] or "") != "success":
-                continue
-            if str(row["action"] or "") not in {"launchd_schedule", "launchd_enable"}:
-                continue
-            parsed = self._parse_timestamp(str(row["created_at"] or ""))
-            if parsed is not None:
-                return parsed
-        if self.launchd.plist_path.exists():
-            try:
-                return datetime.fromtimestamp(self.launchd.plist_path.stat().st_mtime, tz=timezone.utc)
-            except OSError:
-                return None
-        return None
-
     def _utcnow(self) -> datetime:
         return datetime.now(timezone.utc)
 
@@ -7467,16 +7382,20 @@ print("{marker}" + json.dumps(report, ensure_ascii=False, sort_keys=True))
         stdout_path: Path,
         stderr_path: Path,
     ) -> None:
-        return_code = process.wait()
-        current = self.state.get_orchestrator_run(run_id)
-        if current is not None and str(current["status"] or "") != "running":
-            return
-        summary = self._parse_summary(stdout_path)
-        if return_code == 0 and summary is not None:
-            self.state.finish_orchestrator_run(run_id, status="completed", summary=summary, error="")
-            return
-        error = self._read_text(stderr_path, limit=4000) or self._read_text(stdout_path, limit=4000)
-        self.state.finish_orchestrator_run(run_id, status="failed", summary=summary, error=error)
+        try:
+            return_code = process.wait()
+            current = self.state.get_orchestrator_run(run_id)
+            if current is not None and str(current["status"] or "") != "running":
+                return
+            summary = self._parse_summary(stdout_path)
+            if return_code == 0 and summary is not None:
+                self.state.finish_orchestrator_run(run_id, status="completed", summary=summary, error="")
+                return
+            error = self._read_text(stderr_path, limit=4000) or self._read_text(stdout_path, limit=4000)
+            self.state.finish_orchestrator_run(run_id, status="failed", summary=summary, error=error)
+        finally:
+            with self._gui_run_process_lock:
+                self._gui_run_processes.pop(run_id, None)
 
     def _global_lock_available(self) -> bool:
         lock = FileLock(self.config.lock_dir / "global.lock")

@@ -14,6 +14,7 @@ This repository is published as an experimental archive and starting point. It i
 - Creates per-task git worktrees for isolated AI worker runs.
 - Tracks plans, subtasks, pull requests, dependencies, sensitive output approvals, suggestions, previews, and maintenance patches.
 - Provides an AI Office secretary that can explain state and, depending on autonomy settings, propose or generate orchestrator maintenance patches.
+- Runs scheduled orchestration only while the GUI is open, so closing the office also stops automatic work.
 
 ## Current Status
 
@@ -79,6 +80,8 @@ GITHUB_REPOSITORY=your-org/your-repo
 REPO_ROOT=/absolute/path/to/your/local/repo
 DEFAULT_BASE_BRANCH=main
 PROJECT_ADAPTER=web_app
+GUI_SCHEDULER_ENABLED=false
+GUI_SCHEDULER_INTERVAL_MINUTES=60
 ```
 
 Jira and Slack are optional. Leave their secrets blank until you actually want to use those flows.
@@ -121,6 +124,22 @@ Run one orchestration cycle manually:
 python3 -m multi_ai_orchestrator.cli run-once
 ```
 
+## GUI-Owned Scheduler
+
+The project no longer installs a detached background scheduler by default.
+
+Periodic orchestration is owned by the GUI process:
+
+- Start the GUI with `python3 -m multi_ai_orchestrator.cli gui`.
+- Open Dashboard or Settings.
+- Enable the GUI Scheduler and choose an interval.
+- The GUI starts `run-once` cycles while the GUI process is alive.
+- If you close the GUI terminal/process, the scheduler stops and GUI-started runs are terminated.
+
+This is intentional. The AI Office should behave like a local app you explicitly opened, not like a hidden daemon that keeps working after the office is closed.
+
+Manual `run-once` remains available for debugging or one-off local checks, but it is not used as a detached recurring scheduler.
+
 ## Runtime Files
 
 Runtime files are created under `var/` and are intentionally ignored by git.
@@ -158,20 +177,11 @@ The AI Office secretary has configurable autonomy:
 
 `auto_apply` is risky. Use it only in disposable or personal experimental environments.
 
-## Launchd Template
-
-A generic macOS launchd template is provided at:
-
-```text
-launchd/com.example.multi-ai-orchestrator.plist
-```
-
-Copy and customize it before use. Do not put secrets directly into a committed plist.
-
 ## Safety Notes
 
 - Start with the empty office.
 - Add one provider at a time.
+- Keep scheduled runs GUI-owned so you can stop all automation by closing the office.
 - Use a disposable target repository while testing.
 - Review generated pull requests manually.
 - Keep secrets in `.env` or your shell environment only.

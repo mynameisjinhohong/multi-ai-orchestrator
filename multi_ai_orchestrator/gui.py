@@ -8,6 +8,7 @@ from html import escape as html_escape
 from pathlib import Path
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import quote_plus, urlencode
@@ -26,6 +27,75 @@ from .exceptions import CommandError, LockBusyError, OrchestratorError
 _GUI_RESTART_LOCK = threading.Lock()
 _GUI_RESTART_SCHEDULED = False
 GUI_RESTART_ARGV_ENV = "MULTI_AI_ORCHESTRATOR_GUI_RESTART_ARGV_JSON"
+
+
+class GuiRunScheduler:
+    """Run periodic orchestration only while the GUI process is alive."""
+
+    def __init__(self, service: AdminService, poll_seconds: float = 5.0) -> None:
+        self.service = service
+        self.poll_seconds = max(1.0, poll_seconds)
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._next_run_epoch = 0.0
+        self._last_interval_minutes = 0
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._run_loop, name="gui-run-scheduler", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=5)
+        self.service.set_gui_scheduler_runtime_status(running=False, next_run_at="")
+        self.service.stop_gui_owned_runs(actor="gui-shutdown")
+
+    def _run_loop(self) -> None:
+        self.service.set_gui_scheduler_runtime_status(running=True, next_run_at="")
+        while not self._stop_event.is_set():
+            try:
+                self._tick()
+            except Exception as exc:  # pragma: no cover - protects the live GUI scheduler thread.
+                self.service.set_gui_scheduler_runtime_status(last_error=str(exc))
+            self._stop_event.wait(self.poll_seconds)
+        self.service.set_gui_scheduler_runtime_status(running=False, next_run_at="")
+
+    def _tick(self) -> None:
+        enabled = self.service.gui_scheduler_enabled()
+        interval_minutes = self.service.gui_scheduler_interval_minutes()
+        now = time.time()
+        if not enabled:
+            self._next_run_epoch = 0.0
+            self._last_interval_minutes = interval_minutes
+            self.service.set_gui_scheduler_runtime_status(running=True, next_run_at="")
+            return
+        if self._next_run_epoch <= 0 or interval_minutes != self._last_interval_minutes:
+            self._next_run_epoch = now + interval_minutes * 60
+            self._last_interval_minutes = interval_minutes
+        if now >= self._next_run_epoch:
+            try:
+                run = self.service.start_run_once(actor="gui-scheduler")
+                self.service.set_gui_scheduler_runtime_status(last_started_run_id=run.run_id, last_error="")
+                self._next_run_epoch = time.time() + interval_minutes * 60
+            except LockBusyError as exc:
+                self.service.set_gui_scheduler_runtime_status(last_error=str(exc))
+                self._next_run_epoch = time.time() + min(60, interval_minutes * 60)
+            except Exception as exc:
+                self.service.set_gui_scheduler_runtime_status(last_error=str(exc))
+                self._next_run_epoch = time.time() + interval_minutes * 60
+        self.service.set_gui_scheduler_runtime_status(
+            running=True,
+            next_run_at=self._format_epoch(self._next_run_epoch),
+        )
+
+    def _format_epoch(self, epoch: float) -> str:
+        if epoch <= 0:
+            return ""
+        return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _canonical_gui_restart_argv(host: str = "127.0.0.1", port: int = 8765) -> list[str]:
@@ -142,7 +212,16 @@ def create_app(config: Optional[AppConfig] = None) -> FastAPI:
     app.state.admin_service = service
     app.state.templates = templates
     app.state.gui_restart_scheduler = _schedule_gui_restart
+    app.state.gui_run_scheduler = GuiRunScheduler(service)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    @app.on_event("startup")
+    async def start_gui_run_scheduler() -> None:
+        app.state.gui_run_scheduler.start()
+
+    @app.on_event("shutdown")
+    async def stop_gui_run_scheduler() -> None:
+        app.state.gui_run_scheduler.stop()
 
     def render(request: Request, template_name: str, **context):
         return templates.TemplateResponse(
@@ -1107,40 +1186,40 @@ def create_app(config: Optional[AppConfig] = None) -> FastAPI:
         except (ValueError, OrchestratorError) as exc:
             return redirect_back(request, "/settings", error=str(exc))
 
-    @app.post("/actions/launchd/enable")
-    async def action_launchd_enable(request: Request):
+    @app.post("/actions/scheduler/enable")
+    async def action_scheduler_enable(request: Request):
         svc: AdminService = request.app.state.admin_service
         try:
-            svc.launchd_enable(actor(request))
-            return redirect_back(request, "/settings", notice="launchd enabled")
+            result = svc.gui_scheduler_schedule(svc.gui_scheduler_interval_minutes(), actor(request))
+            return redirect_back(request, "/settings", notice=f"GUI scheduler enabled ({result['interval_minutes']}분 간격)")
         except OrchestratorError as exc:
             return redirect_back(request, "/settings", error=str(exc))
 
-    @app.post("/actions/launchd/schedule")
-    async def action_launchd_schedule(request: Request, interval_minutes: str = Form("")):
+    @app.post("/actions/scheduler/schedule")
+    async def action_scheduler_schedule(request: Request, interval_minutes: str = Form("")):
         svc: AdminService = request.app.state.admin_service
         try:
             interval_value = int(interval_minutes)
-            svc.launchd_schedule(interval_value, actor(request))
-            return redirect_back(request, "/", notice=f"{interval_value}분 간격 자동 실행을 시작하거나 갱신했습니다")
+            svc.gui_scheduler_schedule(interval_value, actor(request))
+            return redirect_back(request, "/", notice=f"{interval_value}분 간격 GUI 종속 자동 실행을 시작하거나 갱신했습니다")
         except (ValueError, OrchestratorError) as exc:
             return redirect_back(request, "/", error=str(exc))
 
-    @app.post("/actions/launchd/disable")
-    async def action_launchd_disable(request: Request):
+    @app.post("/actions/scheduler/disable")
+    async def action_scheduler_disable(request: Request):
         svc: AdminService = request.app.state.admin_service
         try:
-            svc.launchd_disable(actor(request))
-            return redirect_back(request, "/settings", notice="launchd disabled")
+            svc.gui_scheduler_disable(actor(request))
+            return redirect_back(request, "/settings", notice="GUI scheduler disabled")
         except OrchestratorError as exc:
             return redirect_back(request, "/settings", error=str(exc))
 
-    @app.post("/actions/launchd/kickstart")
-    async def action_launchd_kickstart(request: Request):
+    @app.post("/actions/scheduler/run-now")
+    async def action_scheduler_run_now(request: Request):
         svc: AdminService = request.app.state.admin_service
         try:
-            svc.launchd_kickstart(actor(request))
-            return redirect_back(request, "/settings", notice="launchd kickstart triggered")
+            result = svc.gui_scheduler_kickstart(actor(request))
+            return redirect_back(request, "/settings", notice=f"run-once started (run #{result['started_run_id']})")
         except OrchestratorError as exc:
             return redirect_back(request, "/settings", error=str(exc))
 

@@ -301,7 +301,7 @@ class DashboardSnapshot:
     request_pr_reviews: List[SubtaskView] = field(default_factory=list)
     request_parent_attention: List[ParentView] = field(default_factory=list)
     request_manual_attention: List[SubtaskView] = field(default_factory=list)
-    launchd: Dict[str, Any] = field(default_factory=dict)
+    scheduler: Dict[str, Any] = field(default_factory=dict)
     provider_cooldowns: List[Dict[str, Any]] = field(default_factory=list)
     parent_phase_counts: Dict[str, int] = field(default_factory=dict)
     subtask_status_counts: Dict[str, int] = field(default_factory=dict)

@@ -137,26 +137,27 @@
 </div>
 
 <div class="card">
-  <h2>launchd</h2>
-  <p><strong>Label:</strong> {{ settings.launchd.label }}</p>
-  <p><strong>Plist:</strong> {{ settings.launchd.plist_path }}</p>
-  <p><strong>Template:</strong> {{ settings.launchd.template_path }}</p>
-  <p><strong>Loaded:</strong> {{ settings.launchd.loaded }}</p>
-  <p><strong>Enabled:</strong> {{ settings.launchd.enabled }}</p>
-  <p><strong>Interval:</strong> {{ settings.launchd.interval_minutes }} minutes</p>
-  <pre>{{ settings.launchd.details }}</pre>
-  {% if settings.launchd.supported %}
+  <h2>GUI Scheduler</h2>
+  <p class="subtle">정기 오케스트레이션은 GUI 프로세스 내부에서만 실행됩니다. GUI를 종료하면 scheduler와 GUI가 시작한 run도 함께 멈춥니다.</p>
+  <p><strong>Mode:</strong> {{ settings.scheduler.mode }}</p>
+  <p><strong>Running with GUI:</strong> {{ settings.scheduler.loaded }}</p>
+  <p><strong>Enabled:</strong> {{ settings.scheduler.enabled }}</p>
+  <p><strong>Interval:</strong> {{ settings.scheduler.interval_minutes }} minutes</p>
+  <p><strong>Next run:</strong> {% if settings.scheduler.next_run_at %}{{ settings.scheduler.next_run_at | localtime }}{% else %}-{% endif %}</p>
+  {% if settings.scheduler.last_error %}
+  <p><strong>Last scheduler error:</strong> {{ settings.scheduler.last_error }}</p>
+  {% endif %}
+  <pre>{{ settings.scheduler.details }}</pre>
   <div class="button-row">
-    <form method="post" action="/actions/launchd/schedule" class="inline-form">
+    <form method="post" action="/actions/scheduler/schedule" class="inline-form">
       <label class="inline-field">간격(분)
-        <input type="number" name="interval_minutes" min="5" max="1440" value="{{ settings.launchd.interval_minutes }}">
+        <input type="number" name="interval_minutes" min="5" max="1440" value="{{ settings.scheduler.interval_minutes }}">
       </label>
       <button type="submit">start/update</button>
     </form>
-    <form method="post" action="/actions/launchd/enable"><button type="submit">enable</button></form>
-    <form method="post" action="/actions/launchd/disable"><button type="submit">disable</button></form>
-    <form method="post" action="/actions/launchd/kickstart"><button type="submit">kickstart</button></form>
+    <form method="post" action="/actions/scheduler/enable"><button type="submit">enable</button></form>
+    <form method="post" action="/actions/scheduler/disable"><button type="submit">disable</button></form>
+    <form method="post" action="/actions/scheduler/run-now"><button type="submit">run now</button></form>
   </div>
-  {% endif %}
 </div>
 {% endblock %}
