@@ -1,5 +1,7 @@
 # Multi AI Orchestrator
 
+[한국어](README.ko.md) | English
+
 Multi AI Orchestrator is an experimental local-first AI office for coordinating multiple AI tools around software work.
 
 The project started as a Jira/GitHub/Slack automation experiment and evolved into an **AI Office** interface where agents can be hired, assigned to roles, asked to work on tasks, and reviewed through a local GUI.
