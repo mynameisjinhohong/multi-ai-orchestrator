@@ -8,6 +8,24 @@ The project started as a Jira/GitHub/Slack automation experiment and evolved int
 
 This repository is published as an experimental archive and starting point. It intentionally ships with an empty office state: no private Jira project, no Slack webhook, no target repository, no provider registry, and no runtime database.
 
+## Why This Experiment Started
+
+The project began from a simple frustration: when working with AI, it felt inefficient to wait for each task to finish and then manually give the next instruction. The original idea was closer to managing a small team. A human manager would write direction and a backlog of work in advance, then AI employees would pick up tasks, execute them in sequence, and leave the final review to the human.
+
+The goals were:
+
+- Prepare many tasks ahead of time, let AI agents assign and execute them, and keep human review as the final gate.
+- Assign different LLMs to roles such as Planner, Worker, Reviewer, and Secretary so one model's bias would be checked by another model.
+- Wrap the workflow in a playful office GUI so operating the system felt like running a small AI company rather than staring at a plain admin dashboard.
+
+The system was built mostly through vibe coding: iterating directly with AI coding assistants, trying ideas quickly, and shaping the product through real usage.
+
+## Experiment Outcome
+
+The experiment was ultimately paused as a failed but useful prototype. In practice, direct continuous conversation with a strong LLM was faster than coordinating many delegated tasks through the orchestrator. When many tasks were queued in advance, context often evaporated between planning, execution, review, and rework. Sub-agents frequently misunderstood prior decisions, dependency bottlenecks accumulated, and the human operator still had to intervene often.
+
+This repository remains public because the experiment produced reusable ideas and code: a local-first AI Office UI, provider registration, role assignment, task queues, review flows, sensitive-output approvals, and a GUI-owned scheduler model. A retrospective may be written separately later.
+
 ## What It Does
 
 - Runs a local FastAPI admin/AI Office GUI.
@@ -28,6 +46,20 @@ Known caveats:
 - Jira/GitHub state synchronization and PR merge workflows are still experimental.
 - The AI Office UX is prototype-quality and intentionally game-like.
 - You should start in empty-office mode and add integrations gradually.
+
+## AI Office Screenshots
+
+The default entry point is the AI Office town, where desks, paperwork, the secretary, and provider hiring are presented as office interactions.
+
+![AI Office overview](docs/images/ai-office-overview.png)
+
+The guide panel explains the office concept and setup flow inside the GUI.
+
+![AI Office guide](docs/images/ai-office-guide.png)
+
+The hiring panel lets you register AI providers such as CLI tools, local models, or OpenAI-compatible APIs.
+
+![AI Office hiring](docs/images/ai-office-hiring.png)
 
 ## Requirements
 
